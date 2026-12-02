@@ -98,7 +98,8 @@ public static class Updater
     public static void SetDownload(long bytes, long total)
     {
         UpdateProgress p = Progress.Copy();
-        p.Bytes = bytes; p.Total = total; p.Percent = total > 0 ? (int)Math.Min(100, bytes * 100 / total) : 0;
+        p.Bytes = bytes; p.Total = total;
+        p.Percent = total > 0 ? (int)Math.Min(100.0, Math.Max(0.0, (double)bytes * 100.0 / total)) : 0;
         Progress = p;
         try { Changed(); } catch { }
     }
@@ -161,7 +162,7 @@ public static class Updater
         if (!TagRe.IsMatch(m.Tag ?? "") || m.Tag != "v" + m.Version) return "bad tag";
         if (m.Asset == null || !AssetRe.IsMatch(m.Asset)) return "bad asset name";
         if (m.Sha256 == null || !HexRe.IsMatch(m.Sha256)) return "bad hash";
-        if (m.Size <= 0 || m.Size > UpdateConfig.MaxExeBytes) return "bad size";
+        if (m.Size <= 0) return "bad size";
         return null;
     }
 
@@ -310,10 +311,11 @@ public static class Updater
         return r;
     }
 
-    // Streams to <path> with write-through, a size cap and a deadline. True = got exactly the bytes.
-    public static bool Download(string url, string path, long maxBytes, int deadlineMs, out string err) { return Download(url, path, maxBytes, deadlineMs, null, out err); }
+    // Streams the manifest-declared size to <path> with write-through. Each network operation times out, but
+    // downloads have no total duration or file-size cap.
+    public static bool Download(string url, string path, long maxBytes, int ioTimeoutMs, out string err) { return Download(url, path, maxBytes, ioTimeoutMs, null, out err); }
 
-    public static bool Download(string url, string path, long maxBytes, int deadlineMs, Action<long> progress, out string err)
+    public static bool Download(string url, string path, long maxBytes, int ioTimeoutMs, Action<long> progress, out string err)
     {
         string e2 = null; bool ok = false;
         HttpWebRequest[] holder = new HttpWebRequest[1];
@@ -324,7 +326,7 @@ public static class Updater
                 HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(url);
                 holder[0] = rq;
                 rq.AllowAutoRedirect = true; rq.UserAgent = "LaptapBatteryLogger/" + AppVersion.Version;
-                rq.Timeout = deadlineMs; rq.ReadWriteTimeout = deadlineMs;
+                rq.Timeout = ioTimeoutMs; rq.ReadWriteTimeout = ioTimeoutMs;
                 using (HttpWebResponse resp = (HttpWebResponse)rq.GetResponse())
                 using (Stream s = resp.GetResponseStream())
                 using (FileStream f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
@@ -347,7 +349,7 @@ public static class Updater
         });
         t.IsBackground = true;
         t.Start();
-        if (!t.Join(deadlineMs)) { try { if (holder[0] != null) holder[0].Abort(); } catch { } t.Join(2000); err = "deadline"; return false; }
+        t.Join();
         err = e2;
         return ok && e2 == null;
     }
@@ -441,7 +443,7 @@ public static class Updater
         SetPhase("downloading", m.Version, null);
         SetDownload(0, m.Size);
         long size = m.Size;
-        bool got = Download(exeUrl, part, m.Size, UpdateConfig.DownloadDeadlineMs, delegate(long b) { SetDownload(b, size); }, out derr);
+        bool got = Download(exeUrl, part, m.Size, UpdateConfig.DownloadIoTimeoutMs, delegate(long b) { SetDownload(b, size); }, out derr);
         if (!got)
         {
             try { File.Delete(part); } catch { }

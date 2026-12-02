@@ -238,19 +238,19 @@ test('closing the logger asks for confirmation', () => withExe(new FakeExe(), {}
   assert.equal(cancelled, true);
 }));
 
-test('packaged video starts unmuted and the control toggles mute', () => {
+// v15.3: one player with its own controls (play/pause, seek, time, mute, fullscreen); no buttons outside it
+test('packaged video starts unmuted, loops, and carries its own controls', () => {
   const exe = new FakeExe({ media: { packaged: 'webm' } });
   return withExe(exe, {}, async (L) => {
     exe.post('/api/start'); exe.unplug();
     await L.step(5000);
-    assert.ok(await L.page.isVisible('#muteBtn'));
-    assert.equal(await L.page.locator('#vid').evaluate(el => el.muted), false);
-    await L.click('#muteBtn');
-    assert.equal(await L.page.locator('#vid').evaluate(el => el.muted), true);
-    assert.equal(await L.text('#muteBtn'), 'Unmute');
-    await L.click('#muteBtn');
-    assert.equal(await L.page.locator('#vid').evaluate(el => el.muted), false);
-    assert.equal(await L.text('#muteBtn'), 'Mute');
+    assert.equal(await L.page.locator('#muteBtn').count(), 0);
+    const v = await L.page.locator('#vid').evaluate(el => ({ muted: el.muted, controls: el.controls, loop: el.loop }));
+    assert.deepEqual(v, { muted: false, controls: true, loop: true });
+    await L.page.locator('#vid').evaluate(el => { el.muted = true; });   // the player's own mute button
+    await L.step(5000);
+    assert.equal(await L.page.locator('#vid').evaluate(el => el.muted), true, 'a re-render keeps the person\'s mute');
+    assert.ok(await L.page.isVisible('#vidOpenBtn'));
   });
 });
 

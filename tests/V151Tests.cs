@@ -336,7 +336,7 @@ static class V151Tests
         Section("v15.1 endpoints");
         ClearSessions();
         foreach (string c in new string[] { "update-restart", "update-retry", "open-report" }) Ok(Server.IsCommand(c), "POST /api/" + c);
-        foreach (string c in new string[] { "quit", "newer-waiting", "closing" }) Ok(!Server.IsCommand(c), c + " is not in 15.1.0 (moved to 15.2)");
+        foreach (string c in new string[] { "newer-waiting", "closing" }) Ok(!Server.IsCommand(c), c + " is not a route (quit came back in v16.1 as the window's Quit)");
         FakeHw hw = new FakeHw(); long[] poll = { hw.T };
         Engine en = NewEngine(hw, poll);
         List<string> opened = new List<string>(); en.OpenFile = delegate(string f) { opened.Add(f); };

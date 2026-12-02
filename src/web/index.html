@@ -42,7 +42,7 @@ header h1{font-size:15px;font-weight:700;margin:0;white-space:nowrap}
 .ver.note{text-decoration:underline dotted;cursor:help}
 .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hi);color:#053299;border:0}
 .chip.off{background:var(--bad);color:#fff}
-.chip .mini{width:46px;height:5px;border-radius:3px;background:rgba(5,50,153,.25);overflow:hidden}
+.chip .mini{width:96px;height:8px;border-radius:4px;background:rgba(5,50,153,.25);overflow:hidden;flex:none}
 .chip .mini i{display:block;height:100%;background:#053299}
 
 button{font:inherit;height:30px;padding:0 14px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--accent);cursor:pointer;white-space:nowrap}
@@ -234,6 +234,14 @@ tr.new td{animation:hl 1.4s ease-out}
 .still span{font-size:12px;opacity:.8}
 .still.none{background:var(--panel);color:var(--muted)}
 .vpause{position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,14,24,.55);color:#fff;font-weight:700;font-size:16px}
+/* v16.1: the quit box and the quitting screen (light: one spinner, nothing else animates) */
+.quitbox{background:var(--bg);border-radius:8px;border-top:6px solid var(--brand);width:min(480px,100%);padding:clamp(18px,4cqh,28px);display:flex;flex-direction:column;gap:16px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.quitbox .t{font-size:clamp(18px,4cqh,24px);font-weight:700;margin:0}
+.quitbox .btns{display:flex;justify-content:flex-end;gap:8px}
+.quitting{position:absolute;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+.quitting .spin{width:42px;height:42px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--brand);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.quitting .t{font-size:clamp(16px,3.4cqh,22px);font-weight:600;color:var(--fg)}
 .verr{position:absolute;left:8px;right:8px;bottom:8px;background:var(--bad);color:#fff;font-size:12px;font-weight:600;padding:6px 8px;border-radius:4px}
 .ranout .finished{color:var(--bad)} .ranout .finished i{background:var(--bad)}
 @container (max-width:760px){ .runbody{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 180px} .vid{border-left:0;border-top:1px solid var(--line)} .stat.multi{grid-column:1/-1} }
@@ -308,9 +316,9 @@ tr.new td{animation:hl 1.4s ease-out}
         </div>
       </div>
       <div class="vid" id="vidPanel">
-        <div class="vidhead"><b>Video</b><span id="vidName">None</span><span class="spacer"></span><button id="muteBtn" hidden>Unmute</button><button id="vidOpenBtn">Open file</button><input type="file" id="fileIn" accept="video/*" hidden></div>
+        <div class="vidhead"><b>Video</b><span id="vidName">None</span><span class="spacer"></span><button id="vidOpenBtn">Open file</button><input type="file" id="fileIn" accept="video/*" hidden></div>
         <div class="screen" id="screen">
-          <video id="vid" loop playsinline muted hidden></video>
+          <video id="vid" loop playsinline muted controls controlslist="nodownload noremoteplayback" disablepictureinpicture hidden></video>
           <div class="still none" id="still"><img src="brand/logo.svg" alt=""><span>No packaged video. Use Open file.</span></div>
           <div class="vpause" id="vpause" hidden>‖ Paused with the test</div>
           <div class="verr" id="verr" hidden>This video format can't play here. Use WebM or MP4 (H.264).</div>
@@ -359,6 +367,11 @@ tr.new td{animation:hl 1.4s ease-out}
       </div>
     </div>
     <div class="toast" id="toast" role="status" hidden><i>✓</i><span id="toastT"></span></div>
+    <div class="ov" id="quitOv" hidden>
+      <div class="quitbox" role="alertdialog" aria-labelledby="quitQ"><p class="t" id="quitQ">Quit Battery Logger?</p>
+        <div class="btns"><button class="primary" id="quitYes">Quit</button><button id="quitNo">Cancel</button></div></div>
+    </div>
+    <div class="quitting" id="quitting" hidden><div class="spin"></div><div class="t" id="quittingT">Closing…</div></div>
   </div>
 </div>
 
@@ -367,22 +380,30 @@ tr.new td{animation:hl 1.4s ease-out}
 reason, startEnd, runtime, estFull, estFullEnergy, avgW, minW, maxW, healthPct, batteryRowsHtml, gapsPauses, saver,
 brightness, plan, windows, alarmNote, chartSvgHtml, eventRowsHtml, eventsMore, version, logoHtml, manualNote, video --><meta charset="utf-8"><title>Battery {{unitSerial}} {{date}}</title>
 <style>
-body{margin:0;font:12px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#16191d;background:#fff;font-variant-numeric:tabular-nums}
-.r{max-width:760px;margin:0 auto;padding:16px}
+/* v15.3: fills the whole window at any size (phone to wide monitor); print keeps the old one-A4 layout below */
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:clamp(12px,.42vw + 8px,19px)/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#16191d;background:#fff;font-variant-numeric:tabular-nums}
+.r{width:100%;min-height:100%;padding:clamp(10px,1.6vw,36px);display:flex;flex-direction:column}
 .h{display:flex;align-items:center;gap:10px;border-bottom:1px solid #dfe3e8;padding-bottom:8px;flex-wrap:wrap}
-.h b{font-size:16px}.h span{color:#6b737c}.res{margin-left:auto;font-weight:600;color:#053299}
-.h .logo{width:40px;height:40px}.h .co{display:flex;flex-direction:column;line-height:1.15}.h .co small{color:#646b7a}
+.h b{font-size:1.34em}.h span{color:#6b737c}.res{margin-left:auto;font-weight:600;color:#053299}
+.h .logo{width:3.4em;height:3.4em}.h .co{display:flex;flex-direction:column;line-height:1.15}.h .co small{color:#646b7a}
 .manual{color:#a85f00;font-weight:600}
-.kv{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #dfe3e8;border-radius:4px;margin:10px 0}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr));border:1px solid #dfe3e8;border-radius:4px;margin:10px 0}
 .kv div{padding:5px 10px;border-bottom:1px solid #dfe3e8;display:flex;justify-content:space-between;gap:8px}
 .kv div span:first-child{color:#6b737c}
 .note{color:#c23934;font-weight:600}
 table{border-collapse:collapse;width:100%;margin:8px 0}
-th,td{height:20px;padding:0 8px;text-align:left;border-bottom:1px solid #dfe3e8;white-space:nowrap}
+th,td{height:1.7em;padding:0 .7em;text-align:left;border-bottom:1px solid #dfe3e8;white-space:nowrap}
 th{background:#f7f9fb;color:#6b737c;font-weight:600}td.n,th.n{text-align:right}
 tr.gap td{background:#eef1f4;color:#6b737c}tr.alarm td{color:#c23934;font-weight:600}tr.ev td{font-weight:600}
-.chart{border:1px solid #dfe3e8;border-radius:4px;padding:6px}.more,.f{color:#6b737c}.f{margin-top:10px;font-size:11px}
-@media print{@page{size:A4;margin:10mm}.r{padding:0}}
+.chart{border:1px solid #dfe3e8;border-radius:4px;padding:6px;flex:1 0 auto;display:flex;align-items:center;justify-content:center}
+.chart svg{display:block;width:100%;height:auto;max-height:max(220px,62vh)}
+.more,.f{color:#6b737c}.f{margin-top:auto;padding-top:10px;font-size:.9em}
+@media (max-width:600px){th,td{white-space:normal;height:auto;padding:2px 6px}.kv div{flex-wrap:wrap}}
+@media print{@page{size:A4;margin:10mm}html,body{height:auto}body{font-size:12px}.r{padding:0;min-height:0;display:block}
+.h b{font-size:16px}.h .logo{width:40px;height:40px}.kv{grid-template-columns:repeat(3,1fr)}th,td{height:20px;padding:0 8px}
+.chart{display:block}.chart svg{max-height:none}.f{margin-top:10px;padding-top:0;font-size:11px}}
 </style>
 <div class="r">
 <div class="h">{{logoHtml}}<span class="co"><b>Battery Logger</b><small>Laptap Enterprises, Inc.</small></span><span>{{unitModel}} · {{unitSerial}} · {{computerName}}</span><span class="res">{{reason}}</span></div>
@@ -474,7 +495,7 @@ function poll() {
   if (done) return Promise.resolve();
   return heartbeat()
     .then(function () { return api('/api/state?since=' + st.rev); })
-    .then(function (s) { fails = 0; apply(s); }, function () { if (++fails >= 3) loggerLost(); })
+    .then(function (s) { fails = 0; apply(s); }, function () { if (++fails >= 3 && !quitting) loggerLost(); })
     .then(schedule);
 }
 document.addEventListener('visibilitychange', function () {
@@ -553,6 +574,8 @@ function resetLog() {
 }
 
 function apply(s) {
+  // v16.1: a quit started elsewhere (the native box, shutdown) shows the same quitting screen
+  if (!quitting && s.app && s.app.quitting && s.app.quitting.step) { setProp('quitOv', 'hidden', true); showQuitting(s.app.quitting.step); quitPoll(); }
   var sess = s.session, sid = sess ? sess.id : null;
   var first = st.snap == null;
   if (!first && s.rev < st.rev) { st.rev = 0; resetLog(); }
@@ -854,9 +877,12 @@ function modalHtml(ph, app) {
   var u = app.update || {}, cur = app.version || '', nv = u.version || '';
   var head = '<p class="vline">v' + esc(cur) + ' → v' + esc(nv) + '</p>' + stepsRow(ph);
   if (ph === 'checking') return '<h2>Checking for updates…</h2><p class="vline">You\'re on v' + esc(cur) + '</p><div class="bar indet"><i></i></div><p class="note">Takes a few seconds. No internet? It skips and the logger opens as normal.</p>';
-  if (ph === 'downloading') return '<h2>Updating the logger</h2>' + head +
-    '<p class="barrow"><span>Downloading update ' + esc(nv) + '…</span><span id="dlPct">' + (u.percent || 0) + '%</span></p><div class="bar"><i id="dlBar" style="width:' + (u.percent || 0) + '%"></i></div>' +
+  if (ph === 'downloading') {
+    var pct = Math.max(0, Math.min(100, Number(u.percent) || 0));
+    return '<h2>Updating the logger</h2>' + head +
+    '<p class="barrow"><span>Downloading update ' + esc(nv) + '…</span><span id="dlPct">' + pct + '%</span></p><div class="bar" id="dlProgress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i id="dlBar" style="width:' + pct + '%"></i></div>' +
     '<p class="note" id="dlMb">' + dlLine(u) + '</p><div class="btns"><button id="hideUpd">Hide</button></div>';
+  }
   if (ph === 'verifying') return '<h2>Checking the download…</h2>' + head +
     '<p class="barrow"><span>Checking it\'s signed by Laptap</span><span>100%</span></p><div class="bar indet"><i></i></div>';
   if (ph === 'ready' && autoMode()) return '<h2><span class="okmark">✓</span>Update complete...</h2>' + head + '<div class="bar full"><i style="width:100%"></i></div>' +
@@ -883,14 +909,21 @@ function renderUpdate(s, app) {
     var mk = modalKey(ph, app), md = $('updModal');
     if (md.__k !== mk) { md.__k = mk; md.__h = null; setHtml('updModal', modalHtml(ph, app)); }
     if (ph === 'downloading') {
-      setText('dlPct', (u.percent || 0) + '%'); setStyle('dlBar', 'width', (u.percent || 0) + '%'); setText('dlMb', dlLine(u));
+      var pct = Math.max(0, Math.min(100, Number(u.percent) || 0));
+      setText('dlPct', pct + '%'); setStyle('dlBar', 'width', pct + '%');
+      if ($('dlProgress').getAttribute('aria-valuenow') !== String(pct)) $('dlProgress').setAttribute('aria-valuenow', String(pct));
+      setText('dlMb', dlLine(u));
     }
   }
   autoRestart(ph);
   var c = L.chipView(s, { hidden: hide });
   setProp('updChip', 'hidden', !c);
-  if (c) setHtml('updChip', esc(c.kind === 'download' ? 'Downloading v' + u.version : c.text) +
-    (c.kind === 'download' ? '<span class="mini"><i style="width:' + c.percent + '%"></i></span>' + c.percent + '%' : ''));
+  if (c) {
+    var chipProgress = c.kind === 'download' || c.kind === 'download-active';
+    var chipPct = Math.max(0, Math.min(100, Number(c.percent) || 0));
+    setHtml('updChip', esc(c.kind === 'download' ? 'Downloading v' + u.version : c.text) +
+      (chipProgress ? '<span class="mini" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + chipPct + '"><i style="width:' + chipPct + '%"></i></span>' + chipPct + '%' : ''));
+  }
 }
 $('updOv').addEventListener('click', function (e) {
   var id = e.target && e.target.id;
@@ -1049,16 +1082,15 @@ function renderVideo(s, v) {
   var run = v.stage === 'logging' || v.stage === 'paused';
   var src = vidSource(s), play = L.videoShouldPlay(v.stage) && !!src && !vid.err;
   setText('vidName', src ? src.label : 'None');
-  setProp('muteBtn', 'hidden', !src); setText('muteBtn', vid.muted ? 'Unmute' : 'Mute');
   setProp('vpause', 'hidden', !(run && v.stage === 'paused' && src));
   setProp('verr', 'hidden', !vid.err);
   setProp('still', 'hidden', !!src && !vid.err);
-  if (src && el.__src !== src.url) { el.__src = src.url; el.src = src.url; }
+  if (src && el.__src !== src.url) { el.__src = src.url; el.src = src.url; el.muted = vid.muted; vid.userPaused = false; }   // the player's own mute button rules after this
   if (!src && el.__src) { el.__src = null; el.removeAttribute('src'); try { el.load(); } catch (e) {} }
   setProp('vid', 'hidden', !src || vid.err);
-  el.muted = vid.muted;
-  if (play && !document.hidden) { if (el.paused) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () {}); } }
-  else if (!el.paused) el.pause();
+  if (play && !document.hidden) { if (el.paused && !vid.userPaused) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () {}); } }
+  else if (!el.paused) { vid.ourPause = true; el.pause(); }
+  if (!play) vid.userPaused = false;   // a new LOGGING stretch plays again by itself
   // on-screen time: counted only while it plays in a visible window
   var now = Date.now();
   if (vid.lastTick && play && !document.hidden && !el.paused) vid.visibleMs += now - vid.lastTick;
@@ -1076,7 +1108,36 @@ $('fileIn').onchange = function () {
   vid.url = URL.createObjectURL(f); vid.name = f.name; vid.err = false; vid.muted = false;
   if (st.snap) render(st.snap);
 };
-$('muteBtn').onclick = function () { vid.muted = !vid.muted; $('vid').muted = vid.muted; setText('muteBtn', vid.muted ? 'Unmute' : 'Mute'); };
+// The player's own play/pause: a pause the person chose holds until they press play (or the test pauses/resumes).
+$('vid').addEventListener('pause', function () { if (vid.ourPause) vid.ourPause = false; else vid.userPaused = true; });
+$('vid').addEventListener('play', function () { vid.userPaused = false; });
+
+// ---------------- v16.1: X / Alt+F4 in the own window → the Laptap quit box (Window.cs calls this) ----------------
+var quitting = false;
+window.laptapAskQuit = function () {
+  if (quitting) return 'ok';
+  var sess = st.snap && st.snap.session;
+  setText('quitQ', L.quitQuestion(!!(sess && sess.status !== 'done')));
+  setProp('quitOv', 'hidden', false);
+  try { $('quitNo').focus(); } catch (e) {}
+  return 'ok';
+};
+$('quitNo').onclick = function () { setProp('quitOv', 'hidden', true); };
+$('quitYes').onclick = function () {
+  setProp('quitOv', 'hidden', true);
+  var sess = st.snap && st.snap.session;
+  showQuitting(sess && sess.status !== 'done' ? 'Stopping the test…' : 'Closing…');
+  api('/api/quit', 'POST').catch(function () {});
+  quitPoll();
+};
+function showQuitting(step) { quitting = true; setText('quittingT', step); setProp('quitting', 'hidden', false); disableAll(); }
+function quitPoll() {   // a fast poll shows each step until the exe is gone (then the window closes with it)
+  api('/api/state?since=' + st.rev).then(function (s) {
+    var q = s.app && s.app.quitting;
+    if (q && q.step) setText('quittingT', q.step);
+    setTimeout(quitPoll, 250);
+  }, function () { setText('quittingT', 'Closing…'); });
+}
 $('vid').addEventListener('error', function () { if ($('vid').__src && !vid.err) { vid.err = true; if (st.snap) render(st.snap); } });
 $('cancelBtn').onclick = function () { command('/api/cancel', null, 'preMsg'); };
 $('newBtn').onclick = function () { command('/api/new', null, 'doneMsg'); };

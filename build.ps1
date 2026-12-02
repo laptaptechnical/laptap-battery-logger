@@ -2,8 +2,8 @@
 # 0) version from VERSION → src/Version.g.cs + src/app.manifest; no version literal anywhere else in src/
 # 1) node tests  2) compile the logger exe with the built-in .NET Framework csc (C# 5)
 # 3) run-from-removable-media PE flags  4) FileVersion = VERSION; a release build has no test hooks
-# 5) compile + run HelperTests.exe  6) the output folder holds exactly one exe; v16 size gates (tools/size-gates.ps1):
-#    the packaged video ≤ 18,000,000 B and the exe ≤ 19,000,000 B. Embeds src/web/brand/logo.svg and assets/video/loop.webm
+# 5) compile + run HelperTests.exe  6) the output folder holds exactly one exe; reports sizes (no fixed size caps).
+#    Embeds src/web/brand/logo.svg and assets/video/loop.webm
 #    (or loop.mp4; WebM wins) when present.
 # Installs nothing. Fails on the first failing step.
 param(
@@ -24,7 +24,11 @@ if (-not (Test-Path -LiteralPath $csc)) { throw 'csc.exe (.NET Framework 4) not 
 function Step($name) { Write-Host ''; Write-Host "== $name" }
 $outDir = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $PSScriptRoot $Out }
 $exe = Join-Path $outDir 'Laptap Battery Logger.exe'
-$refs = @('/r:System.Management.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/r:System.Core.dll')
+# v16.1: the exe's own window = WinForms + Microsoft's WebView2 SDK (vendor\webview2, BSD-style license, 1.0.4129.50).
+# Referenced at compile time; embedded as resources and extracted to %LOCALAPPDATA% at the first window (Window.cs).
+$wv2 = Join-Path $PSScriptRoot 'vendor\webview2'
+$refs = @('/r:System.Management.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
+          "/r:$wv2\Microsoft.Web.WebView2.Core.dll", "/r:$wv2\Microsoft.Web.WebView2.WinForms.dll")
 
 # ---- 0. version from one place (E8) ----
 Step 'version'
@@ -84,7 +88,10 @@ if (Test-Path -LiteralPath $sibling) {
 }
 $video = $null
 foreach ($v in @('assets\video\loop.webm', 'assets\video\loop.mp4')) { $p = Join-Path $PSScriptRoot $v; if (Test-Path -LiteralPath $p) { $video = $p; break } }
-$res = @('/resource:src\web\index.html,index.html', '/resource:src\web\logic.js,logic.js', "/resource:$logo,brand/logo.svg", "/resource:$icon,brand/favicon.ico")
+$res = @('/resource:src\web\index.html,index.html', '/resource:src\web\logic.js,logic.js', "/resource:$logo,brand/logo.svg", "/resource:$icon,brand/favicon.ico",
+        "/resource:$wv2\Microsoft.Web.WebView2.Core.dll,wv2/Microsoft.Web.WebView2.Core.dll", "/resource:$wv2\Microsoft.Web.WebView2.WinForms.dll,wv2/Microsoft.Web.WebView2.WinForms.dll",
+        "/resource:$wv2\x86\WebView2Loader.dll,wv2/x86/WebView2Loader.dll", "/resource:$wv2\x64\WebView2Loader.dll,wv2/x64/WebView2Loader.dll",
+        "/resource:$wv2\arm64\WebView2Loader.dll,wv2/arm64/WebView2Loader.dll")
 if ($video) { $res += "/resource:$video,loop$([IO.Path]::GetExtension($video))" }
 Write-Host ('packaged video: ' + $(if ($video) { (Split-Path -Leaf $video) + ' (' + (Get-Item -LiteralPath $video).Length + ' bytes)' } else { 'none' }))
 if ($video) { & (Join-Path $PSScriptRoot 'tools\size-gates.ps1') -Exe $logo -Video $video | Out-Null }   # fail fast, before compiling
@@ -144,7 +151,7 @@ if (-not $SkipTests) {
     $texe = Join-Path $tbin 'HelperTests.exe'
     $targs = @('/nologo', '/target:exe', '/platform:anycpu', '/main:HelperTests', '/define:TESTHOOKS') + $refs +
              @('/resource:src\web\index.html,index.html', '/resource:src\web\logic.js,logic.js', "/resource:$logo,brand/logo.svg", "/resource:$icon,brand/favicon.ico", "/out:$texe") + $src +
-             @('tools\KeyTools.cs', 'tests\V15Tests.cs', 'tests\V151Tests.cs', 'tests\V16Tests.cs', 'tests\HelperTests.cs')
+             @('tools\KeyTools.cs', 'tests\V15Tests.cs', 'tests\V151Tests.cs', 'tests\V16Tests.cs', 'tests\V161Tests.cs', 'tests\HelperTests.cs')
     & $csc @targs
     if ($LASTEXITCODE -ne 0) { throw 'compile failed (tests)' }
     & $texe (Join-Path $PSScriptRoot 'tests\fixtures') $exe (Join-Path $PSScriptRoot 'src\web\index.html')

@@ -204,6 +204,11 @@ public class Engine
     public int AlarmPct = 15;
     public int QaAlarmPct = 0;
     public bool QaNoWindow;
+    // ---- v16.1: the exe's own window (Window.cs) ----
+    public volatile bool WindowOwned;        // own window up: it is the app's lifetime (no quiet exit; X asks to quit)
+    public volatile bool QuitRequested;      // Quit chosen in the window's box: Program runs the staged quit
+    public volatile string QuitStep;         // "Stopping the test…" | "Saving the report to the Desktop…" | "Closing…" (app.quitting)
+    public bool SuppressReportOpen;          // quitting: the report is saved, not opened
     public Action OpenWindow = delegate { };
     public Action<string> OpenFile = delegate { };
     public string IndexHtml = "";
@@ -378,6 +383,7 @@ public class Engine
         if (S != null && S.Alarm && !S.AlarmAck && S.EndMs.HasValue && now - S.EndMs.Value < 31 * 60000L) return false;
         // v15.1 §3: the window closed → exit soon. 15 s after the last contact if the page was visible, 90 s if it was
         // hidden (a minimised window keeps its logger). No page yet: the start-up grace (3 min) as before.
+        if (WindowOwned) return false;   // v16.1: the own window is the lifetime; only Quit (or Restart now) ends it
         long contact = LastContactMs();
         if (contact <= 0) return now - LaunchMs > 180000;
         return now - contact > (lastVisible ? VisibleQuietMs : HiddenQuietMs);
@@ -446,6 +452,10 @@ public class Engine
         app["version"] = AppVersion.Version; app["release"] = AppVersion.Release; app["updatedFrom"] = UpdatedFrom; app["updateNote"] = Updater.Note;
         app["update"] = Updater.Progress.ToDict();
         app["media"] = MediaInfo;
+        string qs = QuitStep;
+        if (qs == null) app["quitting"] = null;
+        else { Dictionary<string, object> q = new Dictionary<string, object>(); q["step"] = qs; app["quitting"] = q; }
+        app["ownWindow"] = WindowOwned;
         return app;
     }
 
@@ -829,6 +839,10 @@ public class Engine
         r["ok"] = true;
         switch (name)
         {
+            case "quit":        // v16.1: X / Alt+F4 → "Quit Battery Logger?" → Quit. Program stops the test, saves, exits.
+                QuitRequested = true;
+                if (QuitStep == null) QuitStep = Active ? "Stopping the test…" : "Closing…";
+                break;
             case "heartbeat":   // v15.1: body {visible}; a missing body counts as visible (older pages)
                 {
                     LastHeartbeatMs = Hw.Now(); heartbeated = true;
@@ -1113,7 +1127,7 @@ public class Engine
         {
             S.ReportPath = paths[0]; S.CsvPath = paths[1];
             AddEvent("report_saved", "Report saved", "ev", null);
-            if (!QaNoWindow) { try { OpenFile(paths[0]); } catch { } }
+            if (!QaNoWindow && !SuppressReportOpen) { try { OpenFile(paths[0]); } catch { } }
         }
         else
         {

@@ -188,9 +188,13 @@ test('v15.1 Restart now shows only when idle', () => {
   assert.equal(L.canRestart(st151({ session: { status: 'done', alarm: false } })), true, 'Done, no alarm');
 });
 
-test('v15.1 chipView: "installs after this test", hidden download, "installs next time"', () => {
+test('v15.1 chipView: download progress during a test, hidden download, "installs next time"', () => {
   const run = { session: { status: 'running' } };
-  for (const ph of ['downloading', 'verifying', 'ready'])
+  const activeDownload = L.chipView(st151(Object.assign({ app: { update: { phase: 'downloading', version: '15.2.0', percent: 62 } } }, run)));
+  assert.equal(activeDownload.kind, 'download-active');
+  assert.equal(activeDownload.text, 'Update v15.2.0 downloading · installs after this test');
+  assert.equal(activeDownload.percent, 62);
+  for (const ph of ['verifying', 'ready'])
     assert.equal(L.chipView(st151(Object.assign({ app: { update: { phase: ph, version: '15.2.0' } } }, run))).text, 'Update v15.2.0 installs after this test');
   assert.equal(L.chipView(st151(Object.assign({ app: { update: { phase: 'idle' } } }, run))), null);
   assert.equal(L.chipView(st151({ app: { update: { phase: 'downloading', version: '15.2.0', percent: 62 } } }), { hidden: { downloading: true } }).text, 'Downloading v15.2.0 62%');
@@ -228,4 +232,9 @@ test('v15.2.1 auto restart: only ready + idle; words 3.. → 3.. 2.. → 3.. 2..
   assert.equal(r({ session: { status: 'done', alarm: true, alarmAck: false } }), false, 'not before the alarm OK');
   assert.equal(r({ session: { status: 'done', alarm: true, alarmAck: true } }), true, 'Done, alarm acknowledged');
   assert.deepEqual([3000, 2500, 2000, 1000, 0].map(L.autoRestartWords), ['3..', '3..', '3.. 2..', '3.. 2.. 1..', '3.. 2.. 1..']);
+});
+
+test('v16.1 quit box question', () => {
+  assert.equal(L.quitQuestion(false), 'Quit Battery Logger?');
+  assert.equal(L.quitQuestion(true), 'A test is running. Quit and save the report so far?');
 });

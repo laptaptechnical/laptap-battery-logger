@@ -37,11 +37,17 @@ test('downloading: "Updating the logger", versions, steps, %, MB; Hide → heade
     for (const w of ['Download', 'Check', 'Install']) assert.match(o, new RegExp(w));
     assert.doesNotMatch(o, /Restart/, 'G7: the step says Install');
     assert.match(o, /Downloading update 15\.1\.0…/); assert.match(o, /62%/); assert.match(o, /3\.0 of 4\.6 MB/);
+    const modalProgress = L.page.locator('#dlProgress');
+    assert.equal(await modalProgress.getAttribute('role'), 'progressbar');
+    assert.equal(await modalProgress.getAttribute('aria-valuenow'), '62');
+    assert.equal(await L.page.locator('#dlBar').evaluate((el) => el.style.width), '62%');
     await L.click(SEL.hide); await L.step(1000);
     assert.doesNotMatch(await overlay(L), /Updating the logger/, 'hidden');
     assert.match(await chip(L), /Downloading v15\.1\.0.*62%/s);
+    assert.equal(await L.page.locator('#updChip .mini').getAttribute('aria-valuenow'), '62');
     exe.app.update.percent = 80; await L.step(1000);
     assert.match(await chip(L), /80%/, 'chip follows the percent');
+    assert.equal(await L.page.locator('#updChip .mini').getAttribute('aria-valuenow'), '80');
     errs(L);
   });
 });
@@ -166,7 +172,13 @@ test('update during a test: no modal, header chip "Update v15.1.0 installs after
     for (const ph of ['downloading', 'verifying', 'ready']) {
       exe.setUpdate(ph, { percent: 50, bytes: 1, total: 2 }); await L.step(5000, 5000);
       assert.doesNotMatch(await overlay(L), /Updating the logger|Checking the download|Update ready/, `no modal in ${ph}`);
-      assert.match(await chip(L), /Update v15\.1\.0 installs after this test/, `chip in ${ph}`);
+      assert.match(await chip(L), ph === 'downloading'
+        ? /Update v15\.1\.0 downloading · installs after this test/
+        : /Update v15\.1\.0 installs after this test/, `chip in ${ph}`);
+      if (ph === 'downloading') {
+        assert.equal(await L.page.locator('#updChip .mini').getAttribute('role'), 'progressbar');
+        assert.equal(await L.page.locator('#updChip .mini').getAttribute('aria-valuenow'), '50');
+      }
     }
     assert.equal(exe.count('/api/update-restart', 'POST'), 0, 'no restart during a test');
   });

@@ -278,7 +278,11 @@
     s = s || {}; opts = opts || {};
     var app = s.app || {}, u = app.update || {}, st = stageView(s).stage, hidden = opts.hidden || {};
     if (testOnScreen(st)) {
-      if (u.version && (u.phase === 'downloading' || u.phase === 'verifying' || u.phase === 'ready')) return { kind: 'update', text: 'Update v' + u.version + ' installs after this test' };
+      if (u.version && u.phase === 'downloading') return {
+        kind: 'download-active', text: 'Update v' + u.version + ' downloading · installs after this test',
+        percent: u.percent || 0
+      };
+      if (u.version && (u.phase === 'verifying' || u.phase === 'ready')) return { kind: 'update', text: 'Update v' + u.version + ' installs after this test' };
       return null;
     }
     if (u.phase === 'downloading' && hidden.downloading)
@@ -348,6 +352,9 @@
     return { v: v.source === 'packaged' ? 'Packaged loop' : v.source, s: v.onScreenPct == null ? 'played while logging' : 'on screen ' + v.onScreenPct + '% of the test' };
   }
 
+  // v16.1: the quit box's question.
+  function quitQuestion(testRunning) { return testRunning ? 'A test is running. Quit and save the report so far?' : 'Quit Battery Logger?'; }
+
   // D7: "Windows hibernated at 4% after 3:12 (counted time)".
   function ranOutLine(pct, sec) { return 'Windows hibernated at ' + (pct == null ? 'n/a' : pct + '%') + ' after ' + fmtHm(sec) + ' (counted time)'; }
 
@@ -386,7 +393,7 @@
     countdownDigit: countdownDigit, countdownWords: countdownWords, canRestart: canRestart,
     autoRestart: autoRestart, autoRestartWords: autoRestartWords,
     startAnywayQuestion: startAnywayQuestion, bandView151: bandView151, batteryRows: batteryRows, videoShouldPlay: videoShouldPlay,
-    videoFact: videoFact, ranOutLine: ranOutLine, heartbeatEvery: heartbeatEvery,
+    videoFact: videoFact, ranOutLine: ranOutLine, quitQuestion: quitQuestion, heartbeatEvery: heartbeatEvery,
     fmtHMin: fmtHMin, ACTIVE_UPDATE: ACTIVE_UPDATE
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

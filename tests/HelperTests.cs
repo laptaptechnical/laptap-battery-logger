@@ -51,6 +51,7 @@ static class HelperTests
             V15Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); }, exe);
             V151Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             V16Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
+            V161Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             CsvRoundTrip();
             Parsers();
             PeFlags(exe);
@@ -269,7 +270,7 @@ static class HelperTests
         en.Publish();
         Dictionary<string, object> s = Server.Filter(en.Snapshot, 0);
         HasKeys(s, "state", "rev", "version", "nowMs", "checks", "armed", "countdownEndsMs", "nextStep", "app", "live", "unit", "batteries", "now", "session", "samples", "events", "result");
-        HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media");
+        HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media", "quitting", "ownWindow");
         HasKeys(((Dictionary<string, object>)s["app"])["media"], "app.media", "packaged", "sizeBytes");
         HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct");
         HasKeys(((Dictionary<string, object>)s["app"])["update"], "app.update", "phase", "version", "bytes", "total", "percent", "note");

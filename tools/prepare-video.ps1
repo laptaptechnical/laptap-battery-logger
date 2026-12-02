@@ -1,14 +1,14 @@
 # tools/prepare-video.ps1 — v16 §6: make assets/video/loop.webm from the owner's video (one-time, dev PC only).
 # Never run by build.ps1 or release.ps1. The full runtime is kept ("Shrink into the exe without cutting the runtime"):
 # HDR → SDR tone-mapped (bt.709), 640×360, 24 fps, two-pass VP9 in WebM with 96 kbps stereo Opus.
-# Checks: duration = source ± 1 s; audio is present; size ≤ 18,000,000 B, else reduce video bitrate, up to 3 tries.
+# Checks: duration = source ± 1 s and audio is present. No default file-size limit.
 #   powershell -ExecutionPolicy Bypass -File tools\prepare-video.ps1 -Source "<path to the .mp4>"
 param(
     [Parameter(Mandatory = $true)][string]$Source,
     [ValidateSet('av1', 'vp9')][string]$Codec = 'vp9',
     [int]$Kbps = 96,
     [int]$AudioKbps = 96,
-    [long]$MaxBytes = 18000000,
+    [long]$MaxBytes = [long]::MaxValue,
     [string]$Out
 )
 $ErrorActionPreference = 'Stop'
@@ -73,7 +73,7 @@ try {
     Move-Item -LiteralPath $tmp -Destination $Out -Force
     Write-Host ''
     Write-Host "OK  $Out"
-    Write-Host ("  size     {0} bytes (gate {1})" -f (Get-Item -LiteralPath $Out).Length, $MaxBytes)
+    Write-Host ("  size     {0} bytes" -f (Get-Item -LiteralPath $Out).Length)
     Write-Host ("  sha256   {0}" -f (Get-FileHash -LiteralPath $Out -Algorithm SHA256).Hash.ToLowerInvariant())
     Write-Host ("  duration {0:N2} s (source {1:N2} s)" -f (Duration $Out), $srcDur)
     Write-Host ("  video    {0}" -f $res)

@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -171,10 +172,10 @@ static class Program
             WriteHelperJson(server.Port, server.Token);
 
             string url = "http://localhost:" + server.Port.ToString(CultureInfo.InvariantCulture) + "/#t=" + server.Token;
-            en.OpenWindow = delegate { OpenWindow(url); };
+            en.OpenWindow = delegate { if (en.WindowOwned) WebHost.BringUp(); else OpenEdgeWindow(url); };
             en.OpenFile = delegate(string f) { ProcessStartInfo p = new ProcessStartInfo(f); p.UseShellExecute = true; Process.Start(p); };
             en.Publish();
-            if (!qaNoWindow) { try { OpenWindow(url); } catch (Exception ex) { LogError("could not open the window", ex); } }   // M11
+            if (!qaNoWindow) OpenAppWindow(en, server, url);   // v16.1: own window first; Edge if WebView2 can't run here (M11)
 
             en.Recover();
             // v16 §4 (C1, I6): suspend / resume → a command for the main thread; the callback waits ≤ 1.5 s on a suspend.
@@ -243,19 +244,73 @@ static class Program
                 }
                 if (tick.ElapsedMilliseconds >= 950 || en.CountdownDue()) { tick.Restart(); try { en.Tick(); } catch (Exception ex) { LogError("tick", ex); } }   // M1
                 if (en.RequestPublish) { en.RequestPublish = false; en.Publish(); }
+                if (en.QuitRequested) { RunQuit(en); break; }   // v16.1: Quit chosen in the window's box
                 if (en.ShouldExit()) break;
             }
             stopping = true;
             PowerNotify.Stop();
+            WebHost.CloseWindow();   // v16.1: the window goes with the app; nothing stays behind
             server.Stop();
+            WebHost.KillLeftovers();
             DeleteHelperIfOurs();   // audit I3: never another process's helper.json
             try { mutex.ReleaseMutex(); } catch { }
+            Environment.Exit(0);    // every thread, now
             return 0;
         }
         catch (Exception ex) { return Fail("unexpected error (" + ex.Message + ")", ex); }
     }
 
     static string childNonce;   // set in a run started with --updated
+
+    // v16.1: the exe's own window; if WebView2 can't run here (no runtime, no DLLs, a failed start), today's Edge window.
+    static void OpenAppWindow(Engine en, Server srv, string url)
+    {
+        try
+        {
+            bool started = WebHost.TryStartWindow(url,
+                delegate { Dictionary<string, object> s = en.Snapshot; object o; Dictionary<string, object> ss = s.TryGetValue("session", out o) ? o as Dictionary<string, object> : null; return ss != null && Convert.ToString(ss["status"]) != "done"; },
+                delegate { Command c = new Command(); c.Name = "quit"; try { srv.Commands.Add(c); } catch { } },
+                delegate { en.WindowOwned = true; en.RequestPublish = true; },
+                delegate(Exception ex) { LogError("own window failed; using the Edge window", ex); en.WindowOwned = false; try { OpenEdgeWindow(url); } catch { } });
+            if (!started) OpenEdgeWindow(url);
+        }
+        catch (Exception ex) { LogError("could not open the window", ex); try { OpenEdgeWindow(url); } catch { } }
+    }
+
+    // v16.1 Quit: the page shows each step. A running test ends as "Stopped early" and its report + CSV are saved (not opened).
+    static void RunQuit(Engine en)
+    {
+        en.SuppressReportOpen = true;
+        if (en.S != null && en.S.Status != "done")
+        {
+            en.QuitStep = "Stopping the test…"; en.Publish(); Thread.Sleep(500);
+            en.QuitStep = "Saving the report to the Desktop…"; en.Publish();
+            try { en.End("stop", true); } catch (Exception ex) { LogError("quit: end the test", ex); }
+            Thread.Sleep(400);
+        }
+        en.QuitStep = "Closing…"; en.Publish(); Thread.Sleep(700);
+    }
+
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+
+    // A second launch brings the running logger's own window forward (true), else the caller opens the Edge window.
+    static bool BringUpRunning(int pid)
+    {
+        try
+        {
+            using (Process p = Process.GetProcessById(pid))
+            {
+                IntPtr h = p.MainWindowHandle;
+                if (h == IntPtr.Zero) return false;
+                if (IsIconic(h)) ShowWindow(h, 9);   // SW_RESTORE
+                SetForegroundWindow(h);
+                return true;
+            }
+        }
+        catch { return false; }
+    }
 
     // v15.1 §2.3 Restart now: "<own exe> --after-exit <own pid>" (+ the QA switches, empty for staff). null = started.
     internal static Func<string, ProcessStartInfo, bool> StartProcess = delegate(string what, ProcessStartInfo p) { return Process.Start(p) != null; };
@@ -431,7 +486,8 @@ static class Program
                 {
                     Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f));
                     string url = "http://localhost:" + Convert.ToString(d["port"], CultureInfo.InvariantCulture) + "/#t=" + Convert.ToString(d["token"], CultureInfo.InvariantCulture);
-                    if (!noWindow) OpenWindow(url);
+                    object pid; int p = d.TryGetValue("pid", out pid) ? Convert.ToInt32(pid, CultureInfo.InvariantCulture) : 0;
+                    if (!noWindow && !(p > 0 && BringUpRunning(p))) OpenEdgeWindow(url);
                     return 0;
                 }
             }
@@ -459,8 +515,10 @@ static class Program
         return null;
     }
 
-    // Edge in its own app window with a separate profile (I3); else the default browser.
-    static void OpenWindow(string url)
+    internal static void LogErrorPublic(string what, Exception ex) { LogError(what, ex); }
+
+    // The fallback window: Edge in its own app window with a separate profile (I3); else the default browser.
+    static void OpenEdgeWindow(string url)
     {
         string edge = EdgePath();
         if (edge != null)

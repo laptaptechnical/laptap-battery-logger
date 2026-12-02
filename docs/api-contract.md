@@ -105,6 +105,11 @@ the v15.1 plan's §5, reduced scope (marked **v15.1**). Times are epoch ms
   and starts like a double-click, so the v15 start-time swap installs the update and opens a new window. The page
   shows "Restarting…" and closes itself. · `/api/update-retry` (from `failed`: runs the check again, once per start) ·
   `/api/open-report` (Done only: opens the Desktop report with the shell).
+- **v15.3 own window:** `/api/quit` (the quit box's Quit, any time): a running test ends as "Stopped early" and its
+  report + CSV are saved to the Desktop (not opened); then the exe closes its window, ends its WebView2 / Edge-profile
+  processes and exits. While it runs, `app.quitting = {step}` ("Stopping the test…", "Saving the report to the
+  Desktop…", "Closing…"), else `null`. `app.ownWindow` is true while the exe's own WebView2 window is up; then the idle
+  exit below never applies (the window is the lifetime). With no WebView2 runtime the Edge window and the idle exit stay.
 - **v15.1 idle exit:** with no test running (and outside the unacknowledged-alarm window), the exe exits 15 s after the
   last contact (a heartbeat or a token'd `GET /api/state`) if the last heartbeat said visible, 90 s if it said hidden. No
   page yet: the 3 min start-up grace. A countdown with no contact for 15 s is cleared. The page heartbeats every 5 s
