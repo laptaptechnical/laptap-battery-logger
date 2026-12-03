@@ -8,6 +8,7 @@ name: mac
 on:
   push:
     tags: ['v*']
+    branches: ['mac-app']   # dry-run builds on the test branch; the release job still needs a v* tag
   workflow_dispatch:
 
 permissions:
