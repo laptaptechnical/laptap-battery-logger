@@ -361,6 +361,18 @@ final class EngineSleepTests: XCTestCase {
         XCTAssertTrue(html.contains("Low Power Mode"), "the Mac's own report label")
     }
 
+    func testDiagnosticsLoggedOnlyOnceStarted() {
+        en.launchDiagnostics = { nil }
+        _ = en.command("diagnostics", nil)
+        XCTAssertFalse(en.S!.events.contains { $0.type == "diagnostics" }, "Terminal asked, not yet started")
+        XCTAssertEqual((en.appDict()["diagnostics"] as? [String: Any])?["state"] as? String, "starting")
+        _ = en.command("diagnostics-started", nil)
+        XCTAssertEqual(en.S!.events.filter { $0.type == "diagnostics" }.count, 1)
+        _ = en.command("diagnostics", nil); _ = en.command("diagnostics-failed", nil)
+        XCTAssertEqual(en.S!.events.filter { $0.type == "diagnostics" }.count, 1, "a failed start logs nothing")
+        XCTAssertEqual((en.appDict()["diagnostics"] as? [String: Any])?["state"] as? String, "failed")
+    }
+
     func testPlatformAndMedia() {
         en.mediaInfo = ["packaged": "mp4", "sizeBytes": 12_056_564]
         let app = en.appDict()
@@ -388,12 +400,82 @@ final class PowerAndDiagnosticsTests: XCTestCase {
         XCTAssertEqual(order, ["resume-power"])
     }
 
-    func testCommandFileIsExactlyTheFixedLine() throws {
-        let u = tmpDir().appendingPathComponent("run-diagnostics.command")
-        XCTAssertNil(Diagnostics.write(to: u))
-        XCTAssertEqual(try String(contentsOf: u, encoding: .utf8), "#!/bin/bash\ncurl -fsSL https://test.laptap.com.ph | bash\n")
+    // 15.5.1: the .command downloads to a temp file and runs it (no `curl | bash`), writes its status, keeps Terminal open.
+    func testCommandTextBuilder() {
+        let t = Diagnostics.commandText(status: "/Users/x/Library/Application Support/LaptapBatteryLogger/it's.status")
+        XCTAssertTrue(t.hasPrefix("#!/bin/bash\n"), "shebang first")
+        XCTAssertFalse(t.contains("\r"), "LF line endings only")
+        XCTAssertFalse(t.contains("| bash"), "never a piped script")
+        XCTAssertTrue(t.contains("curl -fsSL 'https://test.laptap.com.ph' -o \"$F\""))
+        XCTAssertTrue(t.contains("F=$(mktemp /tmp/laptap_XXXXXX)"), "the server script's own /tmp/laptap_* clean-up applies")
+        XCTAssertTrue(t.contains("ST='/Users/x/Library/Application Support/LaptapBatteryLogger/it'\\''s.status'"), "single-quoted path")
+        XCTAssertTrue(t.contains("echo running > \"$ST\""))
+        XCTAssertTrue(t.contains("echo download-failed > \"$ST\""))
+        XCTAssertTrue(t.contains("echo \"done $RC\" > \"$ST\""))
+        XCTAssertTrue(t.hasSuffix("pause_close\n"), "Terminal stays open on the output")
+        XCTAssertEqual(Diagnostics.shQuote("a'b"), "'a'\\''b'")
+    }
+
+    func testCommandFileWrittenExecutable() throws {
+        let d = tmpDir(), u = d.appendingPathComponent("run-diagnostics.command"), st = d.appendingPathComponent("diagnostics.status")
+        XCTAssertNil(Diagnostics.write(to: u, status: st))
+        XCTAssertEqual(try String(contentsOf: u, encoding: .utf8), Diagnostics.commandText(status: st.path))
         let mode = try FileManager.default.attributesOfItem(atPath: u.path)[.posixPermissions] as! NSNumber
         XCTAssertEqual(mode.intValue & 0o777, 0o755)
+    }
+
+    // Runs the real .command with bash against a local fake script (file:// URL), as Terminal would.
+    func testCommandRunsTheDownloadedScript() throws {
+        let d = tmpDir(), st = d.appendingPathComponent("diagnostics.status"), out = d.appendingPathComponent("ran.txt")
+        let fake = d.appendingPathComponent("fake.sh")
+        try "echo ran > '\(out.path)'\nexit 3\n".write(to: fake, atomically: true, encoding: .utf8)
+        func run(_ url: String) throws -> Int32 {
+            let cmd = d.appendingPathComponent("t.command")
+            try Diagnostics.commandText(status: st.path, url: url).write(to: cmd, atomically: true, encoding: .utf8)
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [cmd.path]
+            p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+            try p.run(); p.waitUntilExit(); return p.terminationStatus
+        }
+        XCTAssertEqual(try run(fake.absoluteString), 0)
+        XCTAssertEqual(Diagnostics.status(at: st), "done 3")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.path), "the downloaded script ran")
+        XCTAssertTrue(Diagnostics.waitStarted(timeout: 0, at: st, sleep: { _ in }))
+        XCTAssertEqual(try run(d.appendingPathComponent("missing.sh").absoluteString), 1)
+        XCTAssertEqual(Diagnostics.status(at: st), "download-failed")
+        XCTAssertFalse(Diagnostics.waitStarted(timeout: 5, at: st, sleep: { _ in }))
+    }
+
+    func testWaitStarted() throws {
+        let st = tmpDir().appendingPathComponent("diagnostics.status")
+        var n = 0
+        XCTAssertFalse(Diagnostics.waitStarted(timeout: 2, poll: 0.5, at: st, sleep: { _ in n += 1 }), "nothing written in time")
+        XCTAssertEqual(n, 5)
+        try "downloading\n".write(to: st, atomically: true, encoding: .utf8)
+        XCTAssertFalse(Diagnostics.waitStarted(timeout: 1, at: st, sleep: { _ in }), "still downloading is not started")
+        try "running\n".write(to: st, atomically: true, encoding: .utf8)
+        XCTAssertTrue(Diagnostics.waitStarted(timeout: 1, at: st, sleep: { _ in }))
+    }
+
+    // Older Intel Macs (MacBook Air 7,2) keep the battery serial as "Serial", sometimes inside BatteryData.
+    func testBatterySerialKeys() {
+        XCTAssertEqual(Battery.batterySerial(["BatterySerialNumber": "D86123"]), "D86123")
+        XCTAssertEqual(Battery.batterySerial(["Serial": " C01234 "]), "C01234")
+        XCTAssertEqual(Battery.batterySerial(["BatteryData": ["Serial": "F5D7"]]), "F5D7")
+        XCTAssertEqual(Battery.batterySerial(["LegacyBatteryInfo": ["Serial": "AB12"]]), "AB12")
+        XCTAssertNil(Battery.batterySerial(["Serial": "  "]))
+        XCTAssertEqual(Battery.infoRow(["Serial": "C01234", "Manufacturer": "DP"], id: "x").serial, "C01234")
+        XCTAssertEqual(Battery.infoRow(["Serial": "C01234", "Manufacturer": "DP"], id: "x").manufacturer, "DP", "raw maker kept")
+    }
+
+    // The battery row's Charge is the % macOS shows (the Charge tile), never remaining ÷ full.
+    func testBatteryRowChargeIsTheShownPercent() {
+        var si = StaticInfo(); var b = BatteryInfo(); b.id = "AppleSmartBattery"; b.designMwh = 54400; b.fullMwh = 54400; si.batteries = [b]
+        var live = Sample(); live.pct = 86; var per = BatLive(); per.id = "AppleSmartBattery"; per.mwh = 44200; per.state = "discharging"
+        live.per = [per]
+        let row = Engine.batteryList(si, nil, live, shownPct: 86)[0]
+        XCTAssertEqual(row["pct"] as? Double, 86, "not 81 (44.2 ÷ 54.4)")
+        XCTAssertEqual(row["nowMwh"] as? Double, 44200)
+        XCTAssertNotNil(row["energyNote"] as? String)
     }
 
     func testReportLabelsForMac() {

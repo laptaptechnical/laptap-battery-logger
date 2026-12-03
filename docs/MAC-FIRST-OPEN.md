@@ -31,8 +31,10 @@ Check the Mac's version first:  → **About This Mac**.
 
 ## Laptap Diagnostics on a Mac
 
-**Execute Laptap Diagnostics** opens **Terminal**. It may ask for the Mac's password; type it (nothing shows while
-you type) and press Return.
+**Execute Laptap Diagnostics** opens **Terminal**, downloads Laptap Diagnostics and runs it. It may ask for the Mac's
+password; type it (nothing shows while you type) and press Return. When it finishes, Terminal says "Press Return to
+close this window." If the download fails, Terminal says so, and the logger shows "Laptap Diagnostics didn't start."
+with a **Try again** button.
 
 ## Closing
 

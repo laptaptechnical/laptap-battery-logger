@@ -30,6 +30,8 @@ jobs:
         run: swift --version && xcodebuild -version
       - name: Keys from src/UpdateKeys.cs
         run: bash mac/bundle/gen-keys.sh
+      - name: Page CSS works in macOS 12's WebKit
+        run: node --test tests/css-safari15.test.mjs
       - name: Unit tests
         working-directory: mac
         run: swift test -Xswiftc -DTESTHOOKS

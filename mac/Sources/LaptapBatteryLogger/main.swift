@@ -239,7 +239,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         en.windowOwned = true
         en.openWindow = { [weak self] in self?.showWindow() }
         en.openFile = { p in if !NSWorkspace.shared.open(URL(fileURLWithPath: p)) { throw NSError(domain: "lbl", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not open the report."]) } }
-        en.launchDiagnostics = { Diagnostics.launch(open: { NSWorkspace.shared.open($0) }) }
+        en.launchDiagnostics = { [weak self] in
+            let err = Diagnostics.launch(open: { NSWorkspace.shared.open($0) })
+            if err == nil {   // wait (off the main thread) for the .command to say the script started
+                DispatchQueue.global(qos: .utility).async {
+                    let ok = Diagnostics.waitStarted()
+                    _ = self?.onMain(ok ? "diagnostics-started" : "diagnostics-failed", nil, 5)
+                }
+            }
+            return err
+        }
         en.publish()
         if !qaNoWindow && !noWindow { makeWindow(); installEsc() }
 

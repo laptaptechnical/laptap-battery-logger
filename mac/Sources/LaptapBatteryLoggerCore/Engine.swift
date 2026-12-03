@@ -364,11 +364,14 @@ public final class Engine {
     // app.* (also read at serve time by the server, so the download % is current between publishes)
     let appLock = NSLock()
     public func appDict() -> [String: Any] {
-        appLock.lock(); let qs = quitStep, owned = windowOwned, media = mediaInfo, uf = updatedFrom; appLock.unlock()
+        appLock.lock(); let qs = quitStep, owned = windowOwned, media = mediaInfo, uf = updatedFrom, diag = self.diag; appLock.unlock()
         return ["version": AppVersion.version, "release": AppVersion.release, "updatedFrom": o(uf), "updateNote": o(Updater.note),
                 "update": Updater.progress.dict(), "media": media, "quitting": qs.map { ["step": $0] as Any } ?? NSNull(),
-                "ownWindow": owned, "platform": "mac"]
+                "ownWindow": owned, "platform": "mac", "diagnostics": diag.map { ["state": $0.0, "ms": $0.1] as Any } ?? NSNull()]
     }
+    // The Diagnostics button's state for the page: starting → started | failed (a failure shows a Try again toast).
+    var diag: (String, Int64)? = nil
+    func setDiag(_ state: String) { appLock.lock(); diag = (state, hw.now()); appLock.unlock() }
     public func setQuitStep(_ s: String?) { appLock.lock(); quitStep = s; appLock.unlock() }
 
     func alarmFallback(_ now: Int64) {
@@ -724,8 +727,14 @@ public final class Engine {
         case "power-tick":
             tick()   // charger or Low Power Mode changed: read it now, not at the next 1 s tick
         case "diagnostics":
-            if let err = launchDiagnostics() { fail(err); break }
+            // Terminal was asked to open the .command; "opened" is logged only once it reports it started.
+            if let err = launchDiagnostics() { setDiag("failed"); fail(err); break }
+            setDiag("starting")
+        case "diagnostics-started":
+            setDiag("started")
             if active { addEvent("diagnostics", "Laptap Diagnostics opened", "ev", nil) }
+        case "diagnostics-failed":
+            setDiag("failed")
         case "session-ending":
             sessionEnding((body?["phase"] as? String) ?? "end")
         case "power-setting":
@@ -1014,7 +1023,7 @@ public final class Engine {
         let si = S?.startInfo ?? info
         d["unit"] = ["maker": si.manufacturer, "model": si.model, "serial": si.serialSource == "BIOS" ? si.serial as Any : NSNull(),
                      "computerName": computerName] as [String: Any]
-        d["batteries"] = Engine.batteryList(si, S, latest)
+        d["batteries"] = Engine.batteryList(si, S, latest, shownPct: curPct ?? latest?.pct)
         d["now"] = ["pct": o(curPct ?? latest?.pct), "mwh": o(latest?.mwh), "fullMwh": o(fullMwh()),
                     "rateMw": o(latest != nil && !curAc ? latest!.rateMw : nil), "ac": curAc, "charging": curCharging, "saver": lastSaver] as [String: Any]
         if let st = S {
@@ -1046,7 +1055,7 @@ public final class Engine {
     }
 
     // batteries[]: cycles nil when 0 or missing; fullEndMwh = re-read at the end.
-    public static func batteryList(_ si: StaticInfo, _ s: SessionData?, _ live: Sample?) -> [[String: Any]] {
+    public static func batteryList(_ si: StaticInfo, _ s: SessionData?, _ live: Sample?, shownPct: Double? = nil) -> [[String: Any]] {
         var bats: [[String: Any]] = []
         let ends: [Double?] = s?.endFull.map { Array($0.values) } ?? []
         for (i, b) in si.batteries.enumerated() {
@@ -1059,9 +1068,13 @@ public final class Engine {
             let l = live?.per.first(where: { $0.id == b.id })
             x["nowMwh"] = o(l?.mwh); x["rateMw"] = o(l?.rateMw); x["state"] = o(l?.state); x["voltageMv"] = o(l?.mv.map { $0.rounded() })
             x["serial"] = (b.serial ?? "").isEmpty ? NSNull() : b.serial!
+            // One battery (every Mac): its Charge is the % macOS shows (the Charge tile, the log and the report use the
+            // same number). The raw remaining ÷ full ratio can differ by several % on a Mac, so it is never shown.
             var bp: Double? = nil
-            if let lm = l?.mwh, !b.relative, let f = b.fullMwh, f > 0 { bp = min(100, (lm / f * 100).rounded()) }
+            if si.batteries.count == 1 { bp = shownPct }
+            else if let lm = l?.mwh, !b.relative, let f = b.fullMwh, f > 0 { bp = min(100, (lm / f * 100).rounded()) }
             x["pct"] = o(bp)
+            x["energyNote"] = "remaining, from the battery"
             x["currentMa"] = o(l.flatMap { Battery.currentMa($0.rateMw, $0.mv) })
             x["tempC"] = o(l?.tempC)
             x["status"] = l.map { Battery.status($0.state, live!.ac, bp) as Any } ?? NSNull()

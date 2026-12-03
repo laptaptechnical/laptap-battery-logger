@@ -1,6 +1,7 @@
 // Battery-Logger/test/harness.mjs
 // Headless test harness for any Battery Logger HTML file.
-// - Headless Chromium only (no window, no focus steal), audio muted AND AudioContext stubbed (alarm never sounds).
+// - Headless Chromium by default; PW_ENGINE=webkit (or opts.engine) runs the same tests in WebKit, the Mac's engine.
+//   No window, no focus steal; audio muted AND AudioContext stubbed (alarm never sounds).
 // - Fake navigator.getBattery() you drive from the test: bat.set({level, charging}) fires levelchange/chargingchange.
 // - Fake clock (Playwright page.clock): run(ms) fires every timer; sleep(ms) jumps like a closed lid (due timers fire once).
 // - Probes: timer wakeups, DOM mutations, localStorage writes (count + bytes), dialogs, downloads, audio calls.
@@ -13,7 +14,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 // Default: the playwright-core already installed in the sibling laptap-desktop repo (nothing is installed for these tests).
 const PW_CORE = process.env.PW_CORE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'laptap-desktop', 'node_modules', 'playwright-core');
-const { chromium } = require(PW_CORE);
+const { chromium, webkit } = require(PW_CORE);
+export const ENGINE = process.env.PW_ENGINE === 'webkit' ? 'webkit' : 'chromium';
 
 function findExe() {
   if (process.env.PW_CHROME) return process.env.PW_CHROME;
@@ -28,21 +30,37 @@ function findExe() {
   return 'C:/Program Files/Google/Chrome/Application/chrome.exe'; // headless mode still never shows a window
 }
 
+// Newest cached WebKit build (PW_WEBKIT overrides). undefined = Playwright's own expected build.
+function findWebKit() {
+  if (process.env.PW_WEBKIT) return process.env.PW_WEBKIT;
+  const root = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
+  if (!fs.existsSync(root)) return undefined;
+  const dirs = fs.readdirSync(root).filter(d => d.startsWith('webkit-')).sort().reverse();
+  for (const d of dirs) {
+    const exe = path.join(root, d, 'Playwright.exe');
+    if (fs.existsSync(exe)) return exe;
+  }
+  return undefined;
+}
+
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const V13 = path.join(ROOT, 'test', 'fixtures', 'v13.html');   // v13 page: positive control for the self-test
 export const PAGE = path.join(ROOT, 'src', 'web', 'index.html');     // the v14 page
 export const TARGET = process.env.LOGGER_FILE ? path.resolve(process.env.LOGGER_FILE) : V13;
 
-let browserPromise = null;
-export function browser() {
-  browserPromise ??= chromium.launch({
-    executablePath: findExe(),
-    headless: true,
-    args: ['--mute-audio', '--autoplay-policy=document-user-activation-required'],
-  });
-  return browserPromise;
+// One browser per engine. WebKit uses Playwright's cached WebKit build (ms-playwright/webkit-*); nothing is installed.
+const browsers = {};
+export function browser(engine = ENGINE) {
+  browsers[engine] ??= engine === 'webkit'
+    ? webkit.launch({ headless: true, executablePath: process.platform === 'win32' ? findWebKit() : undefined })
+    : chromium.launch({
+      executablePath: findExe(),
+      headless: true,
+      args: ['--mute-audio', '--autoplay-policy=document-user-activation-required'],
+    });
+  return browsers[engine];
 }
-export async function closeBrowser() { if (browserPromise) { (await browserPromise).close(); browserPromise = null; } }
+export async function closeBrowser() { for (const k of Object.keys(browsers)) { const p = browsers[k]; delete browsers[k]; (await p).close(); } }
 
 // Runs in the page before any page script. `cfg` comes from openLogger opts.
 function pageInit(cfg) {
@@ -136,9 +154,9 @@ function pageInit(cfg) {
  * opts.file (default TARGET), opts.url + opts.routes ([[pattern, handler], …] for context.route)
  */
 export async function openLogger(opts = {}) {
-  const b = await browser();
+  const b = await browser(opts.engine || ENGINE);
   const context = await b.newContext({ locale: opts.locale || 'en-US', timezoneId: 'Asia/Manila', acceptDownloads: true,
-    viewport: { width: 1000, height: 900 } });
+    viewport: opts.viewport || { width: 1000, height: 900 }, colorScheme: opts.colorScheme || 'light' });
   const page = await context.newPage();
   const dialogs = [], downloads = [], consoleErrors = [];
   page.on('dialog', async d => { dialogs.push({ type: d.type(), message: d.message() }); opts.acceptDialogs === false ? await d.dismiss() : await d.accept(); });
@@ -186,4 +204,13 @@ export async function openLogger(opts = {}) {
     close: () => context.close(),
   };
   return api;
+}
+
+// The page as macOS 12's WebKit (Safari 15) parses it: that engine drops any declaration with container units
+// (cqw/cqh/cqi/cqb/cqmin/cqmax) and ignores @container blocks. CSS comments are removed first.
+export function asSafari15(html) {
+  let h = html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, (s) => s.replace(/\/\*[\s\S]*?\*\//g, ''));
+  h = h.replace(/@container[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+  h = h.replace(/([{;])\s*[-a-z]+\s*:[^;{}]*\b\d*\.?\d+cq(?:w|h|i|b|min|max)\b[^;{}]*(?=[;}])/g, '$1');
+  return h;
 }

@@ -9,7 +9,9 @@
 <style>
 /* v16 (prototype battery-logger-v16.html): one stage per state under a navy Laptap header. Colours come from the logo
    file itself (§1, D1): navy #053299 = header + primary buttons; yellow #f7ee22 = accent only (focus ring, LOGGING dot,
-   chips), never text on white. Finale density and fonts stay. Sizes use container units, so it fits 1024×600. */
+   chips), never text on white. Finale density and fonts stay. Sizes use viewport units (vh/vw) and @media, so it
+   fits 1024×600. .app always fills the window, so these equal the old container units. No container units or
+   container queries: macOS 12's WebKit (Safari 15) drops them and the Mac layout breaks (tests/css-safari15.test.mjs). */
 :root{
   --bg:#ffffff; --panel:#f5f6fa; --line:#dde1ea; --fg:#141824; --muted:#646b7a;
   --brand:#053299; --brand-fg:#fdfdfc; --hi:#f7ee22;
@@ -28,7 +30,7 @@
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:13px/1.4 var(--font);font-variant-numeric:tabular-nums}
-.app{width:100%;height:100%;min-height:420px;background:var(--bg);display:flex;flex-direction:column;container-type:size;position:relative;overflow:hidden}
+.app{width:100%;height:100%;min-height:420px;background:var(--bg);display:flex;flex-direction:column;position:relative;overflow:hidden}
 header{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 6px;background:var(--brand);color:var(--brand-fg);position:relative;z-index:2}
 /* The real logo artwork keeps its transparent background over the brand header. */
 .tile{width:36px;height:36px;display:grid;place-items:center;flex:none;overflow:hidden}
@@ -52,22 +54,24 @@ button{font:inherit;height:30px;padding:0 14px;border-radius:4px;border:1px soli
 button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-fg)}
 button.danger{color:var(--bad)}
 button:disabled{opacity:.45;cursor:not-allowed}
+button:focus,input:focus{outline:3px solid var(--hi);outline-offset:1px}
+button:focus:not(:focus-visible){outline:none}
 button:focus-visible,input:focus-visible{outline:3px solid var(--hi);outline-offset:1px;box-shadow:0 0 0 5px var(--brand)}
-button.huge{height:clamp(44px,9cqh,64px);padding:0 clamp(24px,4cqw,44px);font-size:clamp(17px,3.4cqh,24px);font-weight:600;border-radius:6px}
+button.huge{height:clamp(44px,9vh,64px);padding:0 clamp(24px,4vw,44px);font-size:clamp(17px,3.4vh,24px);font-weight:600;border-radius:6px}
 .msg{color:var(--bad);font-weight:600}
 
 .stage{flex:1;min-height:0;display:flex;flex-direction:column}
 .stage > section{flex:1;min-height:0;display:flex;flex-direction:column}
 
 /* ---------- pre-test: one instruction ---------- */
-.pre{flex:1;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(20px,5cqw,64px);padding:clamp(16px,4cqh,40px) clamp(24px,6cqw,80px)}
-.pre .art{width:clamp(150px,44cqh,330px);aspect-ratio:1;display:grid;place-items:center}
+.pre{flex:1;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:clamp(20px,5vw,64px);padding:clamp(16px,4vh,40px) clamp(24px,6vw,80px)}
+.pre .art{width:clamp(150px,44vh,330px);aspect-ratio:1;display:grid;place-items:center}
 .pre .art svg{width:100%;height:100%;overflow:visible}
-.say{display:flex;flex-direction:column;gap:clamp(8px,2cqh,18px);min-width:0}
-.step{font-size:clamp(30px,8.5cqh,68px);font-weight:700;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
-.bigpct{font-size:clamp(56px,19cqh,150px);font-weight:700;line-height:.9;letter-spacing:-.03em}
+.say{display:flex;flex-direction:column;gap:clamp(8px,2vh,18px);min-width:0}
+.step{font-size:clamp(30px,8.5vh,68px);font-weight:700;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+.bigpct{font-size:clamp(56px,19vh,150px);font-weight:700;line-height:.9;letter-spacing:-.03em}
 .bigpct small{font-size:.4em;font-weight:600;color:var(--muted);letter-spacing:0;margin-left:.15em}
-.hint{font-size:clamp(15px,3.2cqh,22px);color:var(--muted);margin:0}
+.hint{font-size:clamp(15px,3.2vh,22px);color:var(--muted);margin:0}
 .conds{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
 .cond{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px 0 6px;border-radius:14px;font-size:13px;border:1px solid var(--line);color:var(--muted)}
 .cond i{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--muted);display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;color:transparent}
@@ -85,42 +89,42 @@ button.huge{height:clamp(44px,9cqh,64px);padding:0 clamp(24px,4cqw,44px);font-si
 body.hid .plug,body.hid .arrowhint,body.hid .bolt{animation-play-state:paused}
 
 /* ---------- countdown popup ---------- */
-.cdpop{background:var(--count);color:var(--on-color);border-radius:12px;width:min(640px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.8cqh,16px);text-align:center;padding:clamp(16px,4cqh,32px) clamp(20px,4cqw,40px);box-shadow:0 18px 50px rgba(0,0,0,.35)}
-.cdpop .t1{font-size:clamp(26px,7cqh,48px);font-weight:800;margin:0;line-height:1.05}
-.cdpop .t2{font-size:clamp(17px,3.8cqh,26px);opacity:.92;margin:0}
-.cdpop .ring{width:clamp(120px,34cqh,240px)}
-.cdpop .num{font-size:clamp(84px,26cqh,190px)}
+.cdpop{background:var(--count);color:var(--on-color);border-radius:12px;width:min(640px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.8vh,16px);text-align:center;padding:clamp(16px,4vh,32px) clamp(20px,4vw,40px);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.cdpop .t1{font-size:clamp(26px,7vh,48px);font-weight:800;margin:0;line-height:1.05}
+.cdpop .t2{font-size:clamp(17px,3.8vh,26px);opacity:.92;margin:0}
+.cdpop .ring{width:clamp(120px,34vh,240px)}
+.cdpop .num{font-size:clamp(84px,26vh,190px)}
 .cdpop button.huge{background:transparent;border:2px solid var(--on-color);color:var(--on-color)}
-.cdpop .t3{font-size:clamp(12px,2.4cqh,15px);opacity:.8;margin:0}
-.ring{position:relative;width:clamp(150px,42cqh,300px);aspect-ratio:1;display:grid;place-items:center}
+.cdpop .t3{font-size:clamp(12px,2.4vh,15px);opacity:.8;margin:0}
+.ring{position:relative;width:clamp(150px,42vh,300px);aspect-ratio:1;display:grid;place-items:center}
 .ring svg{position:absolute;inset:0;transform:rotate(-90deg)}
-.ring .num{font-size:clamp(100px,32cqh,230px);font-weight:700;line-height:1;letter-spacing:-.04em}
+.ring .num{font-size:clamp(100px,32vh,230px);font-weight:700;line-height:1;letter-spacing:-.04em}
 @keyframes sweep{from{stroke-dashoffset:0}to{stroke-dashoffset:-603}}
 .ring .arc{animation:sweep 1s linear forwards}
 
 /* ---------- logging / paused ---------- */
-.band{padding:6px clamp(16px,3cqw,32px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 20px;color:var(--on-color);flex:none}
+.band{padding:6px clamp(16px,3vw,32px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 20px;color:var(--on-color);flex:none}
 .band.log{background:var(--log)} .band.pause{background:var(--wait-ground);color:#1d1503}
-.word{display:flex;align-items:center;gap:.35em;font-size:clamp(22px,5.5cqh,42px);font-weight:800;letter-spacing:.02em;line-height:1}
+.word{display:flex;align-items:center;gap:.35em;font-size:clamp(22px,5.5vh,42px);font-weight:800;letter-spacing:.02em;line-height:1}
 .word .dot{width:.42em;height:.42em;border-radius:50%;background:currentColor;flex:none}
 .word .bars{display:inline-flex;gap:.12em} .word .bars i{width:.16em;height:.62em;background:currentColor;border-radius:2px}
-.clock{font-size:clamp(26px,7cqh,54px);font-weight:700;line-height:1;letter-spacing:-.02em;text-align:right}
+.clock{font-size:clamp(26px,7vh,54px);font-weight:700;line-height:1;letter-spacing:-.02em;text-align:right}
 .clock small{display:block;font-size:11px;font-weight:500;letter-spacing:0;opacity:.85;margin-top:2px}
-.bandsub{font-size:clamp(13px,2.6cqh,18px);font-weight:500;opacity:.95;grid-column:1/2}
+.bandsub{font-size:clamp(13px,2.6vh,18px);font-weight:500;opacity:.95;grid-column:1/2}
 .band.pause .bandsub{font-weight:700}
 
 .stats{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr;border-bottom:1px solid var(--line);flex:none}
-.stat{padding:clamp(6px,1.6cqh,12px) clamp(12px,2cqw,20px);display:flex;flex-direction:column;gap:2px;min-width:0;border-right:1px solid var(--line)}
+.stat{padding:clamp(6px,1.6vh,12px) clamp(12px,2vw,20px);display:flex;flex-direction:column;gap:2px;min-width:0;border-right:1px solid var(--line)}
 .stat:last-child{border-right:0}
 .stat .k{font-size:12px;color:var(--muted)}
-.stat .v{font-size:clamp(22px,6cqh,44px);font-weight:700;line-height:1.05;display:flex;align-items:center;gap:10px;white-space:nowrap}
-.stat .v.m{font-size:clamp(18px,4.2cqh,28px);font-weight:600}
+.stat .v{font-size:clamp(22px,6vh,44px);font-weight:700;line-height:1.05;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.stat .v.m{font-size:clamp(18px,4.2vh,28px);font-weight:600}
 .stat .v.wrap{white-space:normal;line-height:1.1}   /* "Charging, timer stopped" (Paused) may wrap; never runs into the next tile */
 .stat .s{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.batt{width:1.5em;height:.75em;border:2px solid currentColor;border-radius:4px;padding:2px;position:relative;flex:none;font-size:clamp(22px,6cqh,44px)}
+.batt{width:1.5em;height:.75em;border:2px solid currentColor;border-radius:4px;padding:2px;position:relative;flex:none;font-size:clamp(22px,6vh,44px)}
 .batt::after{content:"";position:absolute;right:-6px;top:28%;width:3px;height:44%;background:currentColor;border-radius:0 2px 2px 0}
 .batt i{display:block;height:100%;background:var(--accent);border-radius:2px}
-.actions{display:flex;align-items:center;gap:10px;padding:8px clamp(12px,2cqw,20px);border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
+.actions{display:flex;align-items:center;gap:10px;padding:8px clamp(12px,2vw,20px);border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
 .actions label{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .actions input{font:inherit;width:56px;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
 .confirm{display:inline-flex;align-items:center;gap:8px;color:var(--bad);font-weight:600}
@@ -132,12 +136,12 @@ body.hid .plug,body.hid .arrowhint,body.hid .bolt{animation-play-state:paused}
 .exportOptions button{text-align:left;border:0;width:100%;padding:0 10px}
 
 .logbox{flex:1;min-height:0;display:flex;flex-direction:column}
-.loghead{display:flex;align-items:center;gap:10px;height:28px;padding:0 clamp(12px,2cqw,20px);background:var(--panel);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);flex:none}
+.loghead{display:flex;align-items:center;gap:10px;height:28px;padding:0 clamp(12px,2vw,20px);background:var(--panel);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);flex:none}
 .loghead b{color:var(--fg)}
 .jump{font-size:12px;height:22px;padding:0 8px}
 .scroll{flex:1;overflow:auto;min-height:0;overflow-anchor:none;contain:strict}
 table{border-collapse:collapse;width:100%;min-width:560px;table-layout:fixed}
-th,td{height:22px;padding:0 clamp(12px,2cqw,20px);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line)}
+th,td{height:22px;padding:0 clamp(12px,2vw,20px);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line)}
 th{position:sticky;top:0;background:var(--bg);font-weight:600;font-size:12px;color:var(--muted);z-index:1}
 td.n,th.n{text-align:right}
 tr.ev td{font-weight:600} tr.ps td{background:var(--wait-soft);color:var(--wait);font-weight:600}
@@ -148,37 +152,37 @@ tr.new td{animation:hl 1.4s ease-out}
 
 /* ---------- done ---------- */
 .done{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0;overflow:auto}
-.done .left{padding:clamp(16px,4cqh,36px) clamp(20px,4cqw,48px);display:flex;flex-direction:column;gap:clamp(8px,2cqh,16px);justify-content:center;border-right:1px solid var(--line)}
-.finished{display:flex;align-items:center;gap:12px;font-size:clamp(22px,5cqh,36px);font-weight:700;color:var(--go)}
+.done .left{padding:clamp(16px,4vh,36px) clamp(20px,4vw,48px);display:flex;flex-direction:column;gap:clamp(8px,2vh,16px);justify-content:center;border-right:1px solid var(--line)}
+.finished{display:flex;align-items:center;gap:12px;font-size:clamp(22px,5vh,36px);font-weight:700;color:var(--go)}
 .finished i{width:1.2em;height:1.2em;border-radius:50%;background:var(--go);color:var(--bg);display:grid;place-items:center;font-style:normal;font-size:.75em}
-.runtime{font-size:clamp(60px,19cqh,150px);font-weight:700;line-height:.9;letter-spacing:-.03em}
+.runtime{font-size:clamp(60px,19vh,150px);font-weight:700;line-height:.9;letter-spacing:-.03em}
 .runtime small{font-size:.32em;font-weight:600;color:var(--muted);letter-spacing:0}
-.range{font-size:clamp(16px,3.4cqh,24px);color:var(--muted)}
+.range{font-size:clamp(16px,3.4vh,24px);color:var(--muted)}
 .saved{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:6px;background:var(--go-soft);color:var(--fg)}
 .saved.bad{background:var(--bad-soft)}
 .saved svg{flex:none;width:28px;height:28px;color:var(--go)}
 .saved.bad svg{color:var(--bad)}
-.saved b{display:block;font-size:clamp(15px,3cqh,19px)}
+.saved b{display:block;font-size:clamp(15px,3vh,19px)}
 .saved span{font-size:12px;color:var(--muted);word-break:break-all}
 .done .btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.done .right{padding:clamp(16px,4cqh,36px) clamp(20px,4cqw,48px);display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:clamp(10px,2.6cqh,22px) 24px}
+.done .right{padding:clamp(16px,4vh,36px) clamp(20px,4vw,48px);display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:clamp(10px,2.6vh,22px) 24px}
 .fact .k{font-size:12px;color:var(--muted)}
-.fact .v{font-size:clamp(22px,5.4cqh,38px);font-weight:700;line-height:1.1}
-.fact .v.sm{font-size:clamp(16px,3.4cqh,24px);overflow-wrap:anywhere}
+.fact .v{font-size:clamp(22px,5.4vh,38px);font-weight:700;line-height:1.1}
+.fact .v.sm{font-size:clamp(16px,3.4vh,24px);overflow-wrap:anywhere}
 .fact .s{font-size:12px;color:var(--muted)}
 
 
 /* ---------- overlays: countdown, update, alarm ---------- */
 .ov{position:absolute;inset:40px 0 0;background:var(--scrim);display:grid;place-items:center;padding:16px;z-index:5}
-.modal{background:var(--bg);border:1px solid var(--line);border-radius:8px;width:min(520px,100%);padding:clamp(18px,4cqh,30px) clamp(20px,4cqw,32px);display:flex;flex-direction:column;gap:clamp(10px,2.2cqh,16px);box-shadow:0 12px 40px rgba(0,0,0,.25)}
-.modal h2{margin:0;font-size:clamp(20px,4.6cqh,28px);font-weight:700;display:flex;align-items:center;gap:10px}
+.modal{background:var(--bg);border:1px solid var(--line);border-radius:8px;width:min(520px,100%);padding:clamp(18px,4vh,30px) clamp(20px,4vw,32px);display:flex;flex-direction:column;gap:clamp(10px,2.2vh,16px);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.modal h2{margin:0;font-size:clamp(20px,4.6vh,28px);font-weight:700;display:flex;align-items:center;gap:10px}
 .modal .vline{font-size:13px;color:var(--muted);margin:0}
 .bar{height:14px;border-radius:7px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:7px;transition:width .4s linear}
 .bar.indet i{width:35%!important;animation:indet 1.3s ease-in-out infinite}
 @keyframes indet{from{transform:translateX(-110%)}to{transform:translateX(300%)}}
 .bar.full i{background:var(--go)}
-.barrow{display:flex;justify-content:space-between;font-size:clamp(14px,2.8cqh,17px);font-weight:600;margin:0}
+.barrow{display:flex;justify-content:space-between;font-size:clamp(14px,2.8vh,17px);font-weight:600;margin:0}
 .barrow span:last-child{color:var(--muted);font-weight:500}
 .modal .note{font-size:12px;color:var(--muted);margin:0}
 .modal .btns{display:flex;justify-content:flex-end;gap:8px}
@@ -190,9 +194,9 @@ tr.new td{animation:hl 1.4s ease-out}
 .steps span.on{color:var(--fg);font-weight:600} .steps span.on::before{background:var(--accent)}
 .steps span.ok::before{background:var(--go)}
 
-.alarmbox{background:var(--bg);border-radius:8px;border-top:6px solid var(--bad);width:min(560px,100%);padding:clamp(18px,4cqh,30px);display:grid;grid-template-columns:auto 1fr;gap:6px 22px;align-items:center;box-shadow:0 12px 40px rgba(0,0,0,.3)}
-.alarmbox .pct{font-size:clamp(60px,18cqh,120px);font-weight:800;color:var(--bad);line-height:.9;grid-row:span 2}
-.alarmbox .t{font-size:clamp(22px,5cqh,34px);font-weight:700}
+.alarmbox{background:var(--bg);border-radius:8px;border-top:6px solid var(--bad);width:min(560px,100%);padding:clamp(18px,4vh,30px);display:grid;grid-template-columns:auto 1fr;gap:6px 22px;align-items:center;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.alarmbox .pct{font-size:clamp(60px,18vh,120px);font-weight:800;color:var(--bad);line-height:.9;grid-row:span 2}
+.alarmbox .t{font-size:clamp(22px,5vh,34px);font-weight:700}
 .alarmbox .s{color:var(--muted);font-size:14px}
 .alarmbox .sound{grid-column:1/-1;color:var(--bad);font-weight:600}
 .alarmbox button{grid-column:1/-1;justify-self:stretch}
@@ -202,9 +206,9 @@ tr.new td{animation:hl 1.4s ease-out}
 .toast.badt i{background:var(--bad)}
 .toast .fix{height:24px;padding:0 10px;font-size:12px;margin-left:6px;background:var(--bg);color:var(--accent);border:0}
 
-@container (max-width:760px){
+@media (max-width:760px){
   .pre{grid-template-columns:1fr;justify-items:start}
-  .pre .art{width:clamp(110px,26cqh,180px)}
+  .pre .art{width:clamp(110px,26vh,180px)}
   .stats{grid-template-columns:1fr 1fr}
   .stat:nth-child(2){border-right:0}
   .done{grid-template-columns:1fr} .done .left{border-right:0;border-bottom:1px solid var(--line)}
@@ -218,13 +222,13 @@ tr.new td{animation:hl 1.4s ease-out}
 .bandsub{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .band .resume{background:#141824;border-color:#141824;color:#fdfdfc}
 .band .resume:disabled{opacity:.5}
-.band .note2{font-size:clamp(12px,2.4cqh,15px);font-weight:600;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2)}
+.band .note2{font-size:clamp(12px,2.4vh,15px);font-weight:600;padding:3px 10px;border-radius:12px;background:rgba(255,255,255,.2)}
 .band.pause .note2{background:rgba(0,0,0,.1)}
 .alt{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.alt .conf{display:inline-flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:6px;background:var(--wait-soft);font-weight:700;font-size:clamp(15px,3cqh,19px)}
+.alt .conf{display:inline-flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:6px;background:var(--wait-soft);font-weight:700;font-size:clamp(15px,3vh,19px)}
 .manual{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--wait);background:var(--wait-soft);padding:3px 10px;border-radius:12px;align-self:flex-start}
 .stat.multi{grid-column:span 2;justify-content:center;gap:4px}
-.brow{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:4px 12px;align-items:baseline;white-space:nowrap;font-size:clamp(13px,2.6cqh,16px)}
+.brow{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:4px 12px;align-items:baseline;white-space:nowrap;font-size:clamp(13px,2.6vh,16px)}
 .brow b{font-weight:700}
 .brow .st{font-size:12px;color:var(--muted)}
 .brow .st.dis{color:var(--go);font-weight:600}
@@ -241,20 +245,20 @@ tr.new td{animation:hl 1.4s ease-out}
 .still.none{background:var(--panel);color:var(--muted)}
 .vpause{position:absolute;inset:0;display:grid;place-items:center;background:rgba(10,14,24,.55);color:#fff;font-weight:700;font-size:16px}
 /* the quit box and the quitting screen (light: one spinner, nothing else animates) */
-.quitbox{background:var(--bg);border-radius:8px;border-top:6px solid var(--brand);width:min(480px,100%);padding:clamp(18px,4cqh,28px);display:flex;flex-direction:column;gap:16px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
-.quitbox .t{font-size:clamp(18px,4cqh,24px);font-weight:700;margin:0}
+.quitbox{background:var(--bg);border-radius:8px;border-top:6px solid var(--brand);width:min(480px,100%);padding:clamp(18px,4vh,28px);display:flex;flex-direction:column;gap:16px;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.quitbox .t{font-size:clamp(18px,4vh,24px);font-weight:700;margin:0}
 .quitbox .btns{display:flex;justify-content:flex-end;gap:8px}
 .quitting{position:absolute;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
 .quitting .spin{width:42px;height:42px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--brand);animation:spin .9s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.quitting .t{font-size:clamp(16px,3.4cqh,22px);font-weight:600;color:var(--fg)}
+.quitting .t{font-size:clamp(16px,3.4vh,22px);font-weight:600;color:var(--fg)}
 /* live battery details: one line per battery, small, under the tiles */
-.bdet{display:flex;flex-direction:column;gap:4px;font-size:clamp(11px,1.6cqh,14px);color:var(--muted,#8a93a0);margin-top:6px}
+.bdet{display:flex;flex-direction:column;gap:4px;font-size:clamp(11px,1.6vh,14px);color:var(--muted,#8a93a0);margin-top:6px}
 .bdet .bl{display:flex;flex-wrap:wrap;gap:4px 14px}.bdet .bl b{color:var(--fg)}.bdet .bl span i{font-style:normal;opacity:.75}
 .verr{position:absolute;left:8px;right:8px;bottom:8px;background:var(--bad);color:#fff;font-size:12px;font-weight:600;padding:6px 8px;border-radius:4px}
 .ranout .finished{color:var(--bad)} .ranout .finished i{background:var(--bad)}
-@container (max-width:760px){ .runbody{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 180px} .vid{border-left:0;border-top:1px solid var(--line)} .stat.multi{grid-column:1/-1} }
-@container (max-height:560px){ .vid .still img{width:90px} }
+@media (max-width:760px){ .runbody{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 180px} .vid{border-left:0;border-top:1px solid var(--line)} .stat.multi{grid-column:1/-1} }
+@media (max-height:560px){ .vid .still img{width:90px} }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -767,6 +771,7 @@ function render(s) {
 
   renderUpdate(s, app);
   renderAlarm(s, sess);
+  renderDiag(app);
 }
 
 function renderPre(s, v, n, ck, app) {
@@ -1169,7 +1174,10 @@ function renderVideo(s, v) {
   if (src && el.__src !== src.url) { el.__src = src.url; el.src = src.url; el.muted = vid.muted; vid.userPaused = false; }   // the player's own mute button rules after this
   if (!src && el.__src) { el.__src = null; el.removeAttribute('src'); try { el.load(); } catch (e) {} }
   setProp('vid', 'hidden', !src || vid.err);
-  if (play && !document.hidden) { if (el.paused && !vid.userPaused) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () {}); } }
+  if (play && !document.hidden) { if (el.paused && !vid.userPaused) { var pr = el.play(); if (pr && pr.catch) pr.catch(function (e) {
+    // A browser that refuses autoplay with sound still allows it muted: play muted rather than sit paused.
+    if (e && e.name === 'NotAllowedError' && !el.muted) { el.muted = true; vid.muted = true; var p2 = el.play(); if (p2 && p2.catch) p2.catch(function () {}); }
+  }); } }
   else if (!el.paused) { vid.ourPause = true; el.pause(); }
   if (!play) vid.userPaused = false;   // a new LOGGING stretch plays again by itself
   // on-screen time: counted only while it plays in a visible window
@@ -1190,7 +1198,14 @@ $('fileIn').onchange = function () {
   if (st.snap) render(st.snap);
 };
 // The player's own play/pause: a pause the person chose holds until they press play (or the test pauses/resumes).
-$('vid').addEventListener('pause', function () { if (vid.ourPause) vid.ourPause = false; else vid.userPaused = true; });
+// Only a pause right after a click or key on the player is the person's; a pause the browser makes by itself
+// (window covered or hidden, a media hiccup) is not, so the next render plays the loop again.
+function markUser() { vid.userMs = Date.now(); }
+$('vid').addEventListener('pointerdown', markUser); $('vid').addEventListener('keydown', markUser);
+$('vid').addEventListener('pause', function () {
+  if (vid.ourPause) { vid.ourPause = false; return; }
+  if (L.isUserPause(Date.now(), vid.userMs)) vid.userPaused = true;
+});
 $('vid').addEventListener('play', function () { vid.userPaused = false; });
 
 // ---------------- X / Alt+F4 in the own window → the Laptap quit box (Window.cs calls this) ----------------
@@ -1229,6 +1244,12 @@ function showToast(text, fix, title) {
   setProp('toastFix', 'hidden', !fix); $('toastFix').onclick = fix ? function () { setProp('toast', 'hidden', true); fix(); } : null;
   setProp('toast', 'hidden', false);
   clearTimeout(toastTimer); toastTimer = setTimeout(function () { setProp('toast', 'hidden', true); }, fix ? 10000 : 5000);
+}
+// The Mac reports app.diagnostics {state, ms}: a "failed" that appears after the page loaded shows a Try again toast.
+function renderDiag(app) {
+  var dg = app && app.diagnostics, key = dg ? dg.state + dg.ms : '';
+  if (st.diagKey !== undefined && key !== st.diagKey && dg && dg.state === 'failed') showToast(W().diagNoStart, runDiagnostics);
+  st.diagKey = key;
 }
 function runDiagnostics() {
   api('/api/diagnostics', 'POST').then(function (r) {

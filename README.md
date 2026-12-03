@@ -88,7 +88,12 @@ node test/measure-idle.mjs
 ```
 
 - `node --test tests/` runs the `logic.js` rules (also run by `build.ps1`).
-- `node --test --test-concurrency=1 test/` runs the harness self-test, the page suites and the v15 flow / log suites.
+- `node --test --test-concurrency=1 test/` runs the harness self-test, the page suites and the v15 flow / log suites,
+  plus the WebKit-vs-Chromium layout check. Set `PW_ENGINE=webkit` to run the whole page suite in WebKit (the Mac's
+  engine), using Playwright's cached WebKit build.
+- `tests/css-safari15.test.mjs` refuses CSS that macOS 12's WebKit (Safari 15) can't parse; the Mac CI build runs it.
+- `node test/shots-platform.mjs <label> [--safari15]` saves Ready / Logging / Done screenshots in Chromium and WebKit,
+  light and dark, at 1024×600, 1366×768 and 1440×900 into `test/results/shots/<label>/`.
 - `node tests/e2e-update.mjs` is the local self-update run. It uses loopback and temp folders only, with a throwaway
   test key, a `TESTHOOKS` exe, its own data folder and its own mutex names.
 - `node test/measure-bar.mjs` checks the layout at 1024×600 and 1366×768: every control on each screen is on screen, the

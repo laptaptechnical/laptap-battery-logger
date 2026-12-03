@@ -353,15 +353,19 @@
     var na = 'n/a';
     var wh1 = function (mwh) { return mwh == null ? na : (mwh / 1000).toFixed(1); };
     var cur = b.currentMa == null ? na : Math.round(b.currentMa).toLocaleString('en-US') + ' mA (calc.)';
+    var pct = b.pct == null ? na : b.pct + '%';
+    // Mac (energyNote set): Charge is the % macOS shows, the same as the Charge tile; the battery's own remaining Wh
+    // is a separate, labelled row, so the two numbers are never read as one.
+    var charge = b.energyNote ? [['Charge', pct], ['Energy left', b.nowMwh == null ? na : wh1(b.nowMwh) + ' Wh (' + b.energyNote + ')']]
+      : [['Charge', pct + ' · ' + (b.nowMwh == null ? na : wh1(b.nowMwh) + ' Wh')]];
     return { name: 'Battery ' + (i + 1), items: [
-      ['Status', b.status || na],
-      ['Charge', (b.pct == null ? na : b.pct + '%') + ' · ' + (b.nowMwh == null ? na : wh1(b.nowMwh) + ' Wh')],
+      ['Status', b.status || na]].concat(charge, [
       ['Voltage', b.voltageMv == null ? na : (b.voltageMv / 1000).toFixed(2) + ' V'],
       ['Current', cur],
       ['Temperature', b.tempC == null ? na : (+b.tempC).toFixed(1) + ' °C'],
       ['Capacity', 'design ' + wh1(b.designMwh) + ' · full ' + wh1(b.fullMwh) + ' Wh'],
       ['Maker', b.maker || na],
-      ['Serial', b.serial || na]] };
+      ['Serial', b.serial || na]]) };
   }
 
   // Time to alarm: the first estimate shows at once; "About" once it has settled.
@@ -370,6 +374,9 @@
     if (t == null) return { v: null, s: '' };
     return stable === false ? { v: t, s: 'first estimate, refining' } : { v: 'About ' + t, s: 'updates as it runs' };
   }
+
+  // A video pause is the person's only within 1.5 s of their click or key on the player (else the browser made it).
+  function isUserPause(nowMs, userMs) { return !!userMs && nowMs - userMs >= 0 && nowMs - userMs < 1500; }
 
   // §6: the packaged / chosen video plays only while LOGGING (paused with any pause, gone at Done).
   function videoShouldPlay(stage) { return stage === 'logging'; }
@@ -397,7 +404,8 @@
       capHint: m ? 'Optimized Battery Charging may stop at 80%. Turn it off in Battery settings.'
         : 'A battery charge-limit setting may stop it at 80%. Turn it off in the maker\'s battery app.',
       diag: m ? 'Opening Terminal. It may ask for this Mac\'s password.' : 'Opening Laptap Diagnostics in PowerShell.',
-      diagFail: m ? 'Couldn\'t open Terminal.' : 'Couldn\'t open Laptap Diagnostics.'
+      diagFail: m ? 'Couldn\'t open Terminal.' : 'Couldn\'t open Laptap Diagnostics.',
+      diagNoStart: 'Laptap Diagnostics didn\'t start.'
     };
   }
 
@@ -457,7 +465,7 @@
     stageView: stageView, testOnScreen: testOnScreen, modalView: modalView, chipView: chipView,
     countdownDigit: countdownDigit, countdownWords: countdownWords, canRestart: canRestart,
     autoRestart: autoRestart, autoRestartWords: autoRestartWords,
-    startAnywayQuestion: startAnywayQuestion, bandView151: bandView151, batteryRows: batteryRows, videoShouldPlay: videoShouldPlay,
+    startAnywayQuestion: startAnywayQuestion, bandView151: bandView151, batteryRows: batteryRows, videoShouldPlay: videoShouldPlay, isUserPause: isUserPause,
     videoFact: videoFact, ranOutLine: ranOutLine, words: words, pausesFact: pausesFact, systemFact: systemFact, savedTitle: savedTitle,quitQuestion: quitQuestion, heartbeatEvery: heartbeatEvery,
     fmtHMin: fmtHMin, batteryDetail: batteryDetail, etaText: etaText, ACTIVE_UPDATE: ACTIVE_UPDATE
   };

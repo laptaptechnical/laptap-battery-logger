@@ -277,3 +277,18 @@ test('Done facts: Pauses merges sleeps, System per platform, saved folder', () =
   assert.equal(L.savedTitle({ html: '/Users/t/Desktop/a.html', folder: '/Users/t/Desktop' }), 'Report saved to the Desktop');
   assert.equal(L.savedTitle({ html: '/Users/t/Documents/Laptap Battery Logger/a.html', folder: '/Users/t/Documents/Laptap Battery Logger' }), 'Report saved to Documents');
 });
+
+test('Mac battery row: Charge is the shown % alone; the battery\'s own Wh is a separate labelled row', () => {
+  const d = L.batteryDetail({ status: 'discharging', pct: 86, nowMwh: 44200, energyNote: 'remaining, from the battery', serial: 'D865xxx', maker: 'DP' }, 0);
+  const m = Object.fromEntries(d.items);
+  assert.equal(m.Charge, '86%');
+  assert.equal(m['Energy left'], '44.2 Wh (remaining, from the battery)');
+  assert.equal(m.Serial, 'D865xxx'); assert.equal(m.Maker, 'DP');
+  assert.equal(Object.fromEntries(L.batteryDetail({ pct: 62, nowMwh: 31800 }, 0).items).Charge, '62% · 31.8 Wh', 'Windows unchanged');
+});
+
+test('video pause: only right after a click or key on the player is it the person\'s', () => {
+  assert.equal(L.isUserPause(10000, 9500), true);
+  assert.equal(L.isUserPause(10000, 8000), false, 'old click: the browser paused it');
+  assert.equal(L.isUserPause(10000, 0), false); assert.equal(L.isUserPause(10000, undefined), false);
+});

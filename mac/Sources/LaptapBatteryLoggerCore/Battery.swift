@@ -147,13 +147,23 @@ public enum Battery {
         return ac && (pct ?? 0) >= 95 ? "full" : "idle"
     }
 
+    // The battery's own serial, raw: Apple Silicon and newer Intel Macs use "BatterySerialNumber"; older Intel Macs
+    // (e.g. MacBook Air 7,2 on macOS 12) keep it as "Serial", top level or inside "BatteryData"/"LegacyBatteryInfo".
+    public static func batterySerial(_ p: [String: Any]) -> String? {
+        if let s = str(p["BatterySerialNumber"]) ?? str(p["Serial"]) { return s }
+        for k in ["BatteryData", "LegacyBatteryInfo"] {
+            if let d = p[k] as? [String: Any], let s = str(d["Serial"]) ?? str(d["BatterySerialNumber"]) { return s }
+        }
+        return nil
+    }
+
     // One AppleSmartBattery entry → the static row (design / full in mWh at the current voltage, so health = full ÷ design).
     public static func infoRow(_ p: [String: Any], id: String) -> BatteryInfo {
         var b = BatteryInfo()
         b.id = id
         b.manufacturer = str(p["Manufacturer"]) ?? str(p["DeviceName"])
         b.chemistry = nil
-        b.serial = str(p["BatterySerialNumber"])   // the battery's own serial (shown in its row), never the unit identity
+        b.serial = batterySerial(p)   // the battery's own serial (shown in its row), never the unit identity
         let mv = numOrNil(p["Voltage"])
         if let d = numOrNil(p["DesignCapacity"]), d > 100 { b.designMwh = mwh(d, mv) }
         b.fullMwh = mwh(fullMah(p), mv)

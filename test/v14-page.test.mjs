@@ -8,11 +8,16 @@
 // start the mocked test with exe.post('/api/start') (the TESTHOOKS hook) and browser-only tests let the page's own
 // countdown run (unplugged at 100%). The v15 start flow itself is covered by Impl #2's test/v15-*.test.mjs.
 // Run (from the repo root):  node --test --test-concurrency=1 test/v14-page.test.mjs
-import { test, after } from 'node:test';
+import { test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { openLogger, closeBrowser, ROOT } from './harness.mjs';
+import { openLogger, closeBrowser, ROOT, ENGINE } from './harness.mjs';
+// Browser-only mode (the page with no logger, on the browser's Battery API) can't exist in WebKit: Safari has no
+// Battery API, and the Mac app always runs the page with its own engine. Those cases run in Chromium only.
+const test = (name, fn) => (ENGINE === 'webkit' && String(fn).includes('withPage(')
+  ? nodeTest(name, { skip: 'browser-only mode: Chromium only (Safari has no Battery API)' }, fn)
+  : nodeTest(name, fn));
 
 after(closeBrowser);
 const WEB = path.join(ROOT, 'src', 'web');

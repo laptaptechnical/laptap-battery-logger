@@ -96,3 +96,29 @@ test('Mac Logging: battery detail says Low Power Mode and the critical note name
     assert.match(await L.page.locator('#critNote').textContent(), /^Logs until macOS puts the Mac to sleep/);
   });
 });
+
+test('Mac Diagnostics: app.diagnostics "failed" after the click shows "didn\'t start" with Try again', () => {
+  const exe = new FakeExe151({ pct: 100, ac: true });
+  exe.app.platform = 'mac'; exe.app.diagnostics = null;
+  return withExe(exe, {}, async (L) => {
+    await L.step(1000);
+    exe.app.diagnostics = { state: 'starting', ms: 1 }; await L.step(1000);
+    assert.equal(await L.page.isVisible('#toastFix'), false);
+    exe.app.diagnostics = { state: 'failed', ms: 2 }; await L.step(1000);
+    assert.equal(await L.text('#toastT'), "Laptap Diagnostics didn't start.");
+    assert.ok(await L.page.isVisible('#toastFix'));
+  });
+});
+
+test('Mac battery row: Charge = the Charge tile %, Energy left on its own row, serial shown', () => {
+  const exe = new FakeExe151({ pct: 86, ac: true });
+  exe.app.platform = 'mac';
+  exe.batteries = [{ id: 'b0', maker: 'DP', serial: 'D8653xxxx', designMwh: 54400, fullMwh: 54400, nowMwh: 44200, pct: 86,
+    energyNote: 'remaining, from the battery', status: 'charging', cycles: 312 }];
+  return withExe(exe, {}, async (L) => {
+    await L.step(2000);
+    const h = await L.page.locator('#bdet').innerText();
+    assert.match(h, /Charge\s*86%/); assert.match(h, /Energy left\s*44\.2 Wh \(remaining, from the battery\)/);
+    assert.match(h, /Serial\s*D8653xxxx/); assert.doesNotMatch(h, /81%/);
+  });
+});

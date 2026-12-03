@@ -8,7 +8,7 @@ import path from 'node:path';
 import { openLogger, ROOT } from './harness.mjs';
 
 export const WEB = path.join(ROOT, 'src', 'web');
-export const PAGE = path.join(WEB, 'index.html');
+export const PAGE = process.env.LOGGER_PAGE ? path.resolve(process.env.LOGGER_PAGE) : path.join(WEB, 'index.html');   // LOGGER_PAGE: screenshot another copy
 export const ORIGIN = 'http://localhost:47600';
 export const MIN = 60_000;
 export const T0 = Date.parse('2026-11-26T09:00:00+08:00');
@@ -127,7 +127,7 @@ export class FakeExe {
         const req = route.request(), u = new URL(req.url()), m = req.method();
         this.calls.push({ m, p: u.pathname, at: this.at, token: req.headers()['x-laptap-token'] || null });
         if (this.down) return await route.abort('connectionrefused');
-        if (u.pathname === '/') return await send(route, 200, fs.readFileSync(PAGE, 'utf8'), 'text/html; charset=utf-8');
+        if (u.pathname === '/') { const h = fs.readFileSync(PAGE, 'utf8'); return await send(route, 200, this.pageFilter ? this.pageFilter(h) : h, 'text/html; charset=utf-8'); }
         if (u.pathname === '/logic.js') return await send(route, 200, fs.readFileSync(path.join(WEB, 'logic.js'), 'utf8'), 'text/javascript');
         if (u.pathname === '/brand/logo.svg') return await send(route, 200, fs.readFileSync(path.join(WEB, 'brand', 'logo.svg')), 'image/svg+xml');
         if (u.pathname === '/brand/favicon.ico') return await send(route, 200, fs.readFileSync(path.join(ROOT, 'src', 'laptap.ico')), 'image/x-icon');
