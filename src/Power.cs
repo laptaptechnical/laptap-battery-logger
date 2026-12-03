@@ -64,6 +64,7 @@ public static class PowerNotify
     // first notice after registering is the current value (the engine treats it as a baseline, not a change).
     public static readonly Guid ActiveScheme = new Guid("31F9F286-5084-42FE-B720-2B0264993763");
     public static readonly Guid ConsoleDisplay = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+    public static readonly Guid LidSwitch = new Guid("BA3E0F4D-B817-4094-A2D1-D56570E6EB2B");   // DWORD: 0 closed, 1 open
     const uint PBT_POWERSETTINGCHANGE = 0x8013;
 
     [DllImport("powrprof.dll")]
@@ -79,7 +80,7 @@ public static class PowerNotify
     public static string SettingValue(Guid g, byte[] data)
     {
         if (data == null) return null;
-        if (g == ConsoleDisplay && data.Length >= 4) return BitConverter.ToUInt32(data, 0).ToString();
+        if ((g == ConsoleDisplay || g == LidSwitch) && data.Length >= 4) return BitConverter.ToUInt32(data, 0).ToString();
         if (g == ActiveScheme && data.Length >= 16) { byte[] b = new byte[16]; Array.Copy(data, b, 16); return new Guid(b).ToString(); }
         return null;
     }
@@ -88,6 +89,43 @@ public static class PowerNotify
     {
         Watch(ActiveScheme, "plan", handler);
         Watch(ConsoleDisplay, "display", handler);
+        Watch(LidSwitch, "lid", handler);
+    }
+
+    // ---- shutdown / sign-out: WM_QUERYENDSESSION and WM_ENDSESSION reach top-level windows only, and Main never
+    // pumps messages (so SystemEvents.SessionEnding would never fire), hence a hidden window on its own thread.
+    // phase "query" (shutdown asked) and "end" (it is happening; the handler may block a few seconds to save). ----
+    const int WM_QUERYENDSESSION = 0x11, WM_ENDSESSION = 0x16;
+    static Action<string> onSession = delegate { };
+
+    // The message → phase the engine runs: "query" | "end" | null (an ENDSESSION with wParam 0 = shutdown cancelled).
+    public static string SessionPhase(int msg, long wParam)
+    {
+        if (msg == WM_QUERYENDSESSION) return "query";
+        if (msg == WM_ENDSESSION && wParam != 0) return "end";
+        return null;
+    }
+
+    class SessionWindow : NativeWindow
+    {
+        public SessionWindow() { CreateHandle(new CreateParams()); }   // hidden top-level
+        protected override void WndProc(ref Message m)
+        {
+            string ph = SessionPhase(m.Msg, m.WParam.ToInt64());
+            if (ph != null) { try { onSession(ph); } catch { } }
+            base.WndProc(ref m);   // QUERYENDSESSION → TRUE: never blocks the shutdown
+        }
+    }
+
+    public static void StartSession(Action<string> handler)
+    {
+        onSession = handler ?? delegate { };
+        Thread t = new Thread(delegate()
+        {
+            try { SessionWindow w = new SessionWindow(); Application.Run(); GC.KeepAlive(w); } catch { }
+        });
+        t.IsBackground = true; t.Name = "session"; t.SetApartmentState(ApartmentState.STA);
+        t.Start();
     }
 
     static void Watch(Guid g, string kind, Action<string, string> handler)

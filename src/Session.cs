@@ -35,6 +35,7 @@ public class SessionData
     public double? StartPct, StartMwh, EndPct, EndMwh, LastPct, LastMwh;
     public string EndKind, EndText;
     public bool Alarm, AlarmAck;
+    public bool PreSaving;   // near Windows' critical level: the Desktop report is refreshed after every sample
     public List<Seg> Segments = new List<Seg>();
     public Seg OpenSeg;
     public List<GapInfo> Gaps = new List<GapInfo>();
@@ -252,7 +253,7 @@ public class Engine
     long rev;
     bool? lastAc;
     bool lastSaver;
-    string lastPlanGuid, lastDisplay;   // power-setting baselines: the first notice is the current state, not a change
+    string lastPlanGuid, lastDisplay, lastLid;   // power-setting baselines: the first notice is the current state, not a change
     long lastFullMs, lastTickMs;
     public long LastHeartbeatMs, LaunchMs;
     bool keepAwake, reopened;
@@ -285,7 +286,7 @@ public class Engine
                 if (!wakeDueMs.HasValue && (now - lastTickMs > 120000 || (asleepSinceTickMs > 0 && now - asleepSinceTickMs > 30000))) { wakeDueMs = now + WakeSettleMs; changed = true; }
                 if (asleepSinceTickMs == 0) asleepSinceTickMs = now;
             }
-            else if (S.Status == "running" && Rules.DetectGap(lastFullMs, now, Rules.IntervalFor(S.LastPct, S.AlarmPct, true)))
+            else if (S.Status == "running" && Rules.DetectGap(lastFullMs, now, Rules.IntervalFor(S.LastPct, FastFromPct, true)))
             { HandleGap(lastTickMs, now, ac); changed = true; }
             else if (S.Status != "running" && now - lastTickMs > 120000)
             { string why = GapReason(lastTickMs, now); AddEvent("gap", GapLabel(lastTickMs, now, why), "gap", null, why, lastTickMs, now); changed = true; }
@@ -309,14 +310,57 @@ public class Engine
 
         if (Active && !S.Asleep)
         {
-            int iv = Rules.IntervalFor(pct, S.AlarmPct, S.Status == "running");
-            if (now - lastFullMs >= iv * 1000L) { FullSample(null); changed = true; }
+            int iv = Rules.IntervalFor(pct, FastFromPct, S.Status == "running");
+            if (now - lastFullMs >= iv * 1000L)
+            {
+                Sample s = FullSample(null); changed = true;
+                if (S.Status == "running" && !s.Ac && s.Pct.HasValue && s.Pct.Value <= CritPct + 3) PreSave();
+            }
         }
         else if (now - LastHeartbeatMs < 120000 && now - lastFullMs >= 60000) { DisplaySample(); changed = true; }
 
         changed |= StartFlow(now, ac, pct, present);
         AlarmFallback(now);
         if (changed) Publish();
+    }
+
+    // Windows' critical battery level and action (the active plan, read at the start). The test logs until that action.
+    StaticInfo PlanInfo { get { return S != null && S.StartInfo != null ? S.StartInfo : Info; } }
+    public int CritPct { get { StaticInfo si = PlanInfo; return si != null ? si.CriticalPct : 5; } }
+    public int? CritAction { get { StaticInfo si = PlanInfo; return si != null ? si.CriticalAction : null; } }
+    // 10 s readings from 3% above the higher of the alarm and the critical level.
+    int FastFromPct { get { return Math.Max(S != null ? S.AlarmPct : AlarmPct, CritPct); } }
+
+    // Near the critical level the Desktop report + CSV are rewritten after every reading, so a sudden power cut still
+    // leaves a report at most one reading old. The same files are overwritten at the end.
+    public void PreSave()
+    {
+        if (!Active) return;
+        if (!S.PreSaving)
+        {
+            S.PreSaving = true;
+            AddEvent("presave", "Near Windows' critical level: report kept saved on the Desktop", "ev", null);
+        }
+        string[] p = Report.SaveAll(this);
+        if (p != null && (p[0] != S.ReportPath || p[1] != S.CsvPath)) { S.ReportPath = p[0]; S.CsvPath = p[1]; SaveSession(); }
+    }
+
+    // On battery at (or one point above, for rounding and a reading up to 10 s old) the critical level.
+    bool AtCritical()
+    {
+        bool ac, saver, present, crit; double? pct;
+        Hw.PowerStatus(out ac, out pct, out saver, out present, out crit);
+        double? p = pct ?? S.LastPct;
+        return !ac && p.HasValue && p.Value <= CritPct + 1;
+    }
+
+    // Shutdown or sign-out (the window's WM_QUERYENDSESSION / WM_ENDSESSION): "query" only saves the session, "end"
+    // writes the final report before Windows closes the app.
+    void SessionEnding(string phase)
+    {
+        if (!Active) return;
+        if (phase != "end") { SaveSession(); return; }
+        End(AtCritical() ? "critical_action" : "session_end", true, true);
     }
 
     // The plan's own low / critical battery levels, crossed while on battery: logged once each per test.
@@ -351,6 +395,13 @@ public class Engine
             string name = Hw.ReadPlanName();
             string t = "Power plan: " + (string.IsNullOrEmpty(name) || name == "n/a" ? "changed" : name);
             AddEvent("plan", t, "ev", null, t, null, null);
+            Publish();
+        }
+        else if (kind == "lid")
+        {
+            bool first = lastLid == null, same = value == lastLid; lastLid = value;
+            if (first || same || !Active) return;
+            AddEvent(value == "0" ? "lid_closed" : "lid_opened", value == "0" ? "Lid closed" : "Lid opened", "ev", null);
             Publish();
         }
         else if (kind == "display")
@@ -521,8 +572,11 @@ public class Engine
         if (S == null || !S.Alarm || S.AlarmAck || !S.AlarmMs.HasValue) return;
         long since = now - S.AlarmMs.Value;
         if (since < 60000 || since > 30 * 60000L) return;
-        if (!reopened) { reopened = true; if (!QaNoWindow) { try { OpenWindow(); } catch { } } }
-        if (now - lastBeepMs >= 5000) { lastBeepMs = now; try { SystemSounds.Exclamation.Play(); } catch { } }
+        // Not acknowledged after a minute: bring the window up and beep once. The test keeps logging either way.
+        if (reopened) return;
+        reopened = true; lastBeepMs = now;
+        if (!QaNoWindow) { try { OpenWindow(); } catch { } }
+        try { SystemSounds.Exclamation.Play(); } catch { }
     }
 
     void TriggerAlarm(Sample s)
@@ -531,7 +585,8 @@ public class Engine
         S.Alarm = true;
         S.AlarmAck = false;
         S.AlarmMs = s.Ms;
-        AddEvent("alarm", "Alarm at " + Rules.Num(s.Pct) + "%", "alarm", s);
+        string t = "Low battery (alarm level " + S.AlarmPct + "%)";   // logging continues to Windows' critical action
+        AddEvent("alarm", t, "alarm", s, t, null, null);
     }
 
     // ---------- samples ----------
@@ -787,6 +842,9 @@ public class Engine
     public void OnSuspend(long ms)
     {
         if (!Active || S.Asleep) return;                       // idempotent, keyed by the first suspend
+        // At the critical level this suspend is Windows' critical battery action: the final report is written now
+        // (the power callback waits for it). Above it, a sleep pauses the test as before.
+        if (AtCritical()) { End("critical_action", true, true); return; }
         Sample last = Latest != null && S.LastSampleMs.HasValue && Latest.Ms >= S.LastSampleMs.Value ? Latest : null;
         long at = last != null ? last.Ms : (S.LastSampleMs ?? ms);
         if (S.Status == "running")
@@ -964,7 +1022,13 @@ public class Engine
                     OnSuspend(ms);
                     break;
                 }
-            case "power-setting":  // internal, from Power.cs: {kind: plan | display, value}
+            case "session-ending": // internal, from the shutdown / sign-out messages: {phase: query | end}
+                {
+                    object v;
+                    SessionEnding(body != null && body.TryGetValue("phase", out v) ? Convert.ToString(v) : "end");
+                    break;
+                }
+            case "power-setting":  // internal, from Power.cs: {kind: plan | display | lid, value}
                 {
                     object k, v;
                     if (body != null && body.TryGetValue("kind", out k) && body.TryGetValue("value", out v)) OnPowerSetting(Convert.ToString(k), Convert.ToString(v));
@@ -1146,9 +1210,12 @@ public class Engine
         SaveSession();
     }
 
-    public void End(string kind, bool live)
+    public void End(string kind, bool live) { End(kind, live, false); }
+    // fast: Windows is about to suspend or shut down. One last reading, no slow WMI reads, the report is not opened.
+    public void End(string kind, bool live, bool fast)
     {
         if (S == null || S.Status == "done") return;
+        if (fast && S.Status == "running") { try { FullSample(null); } catch { } }
         long now = live ? Hw.Now() : (S.LastSampleMs ?? Hw.Now());
         if (S.OpenSeg != null)
         {
@@ -1161,7 +1228,7 @@ public class Engine
         S.EndMwh = live && Latest != null ? Latest.Mwh : S.LastMwh;
         if (S.StartPct == null) { S.StartPct = S.EndPct; }
         S.EndKind = kind;
-        S.EndText = Rules.EndReason(kind, S.EndPct, Rules.CountedTime(S.Segments));
+        S.EndText = Rules.EndReason(kind, S.EndPct, Rules.CountedTime(S.Segments), CritAction);
         bool newAlarm = kind == "alarm" && !S.Alarm;
         if (newAlarm)
         {
@@ -1171,7 +1238,7 @@ public class Engine
         S.Status = "done";
         if (newAlarm) AddEvent("alarm", "Alarm at " + Rules.Num(S.EndPct) + "%", "alarm", Latest);
         else if (kind == "stop") AddEvent("stop", "Stopped by tech", "ev", Latest);
-        else if (live || kind == "battery_ran_out") AddEvent(kind, S.EndText, kind == "battery_ran_out" ? "alarm" : "ev", null);   // D7 / C3
+        else if (live || kind == "battery_ran_out") AddEvent(kind, S.EndText, kind == "battery_ran_out" || kind == "critical_action" ? "alarm" : "ev", null, S.EndText, null, null);   // D7 / C3; the page shows the note
         else AddEvent("recovered", S.EndText, "ev", null, kind, null, null); // an old test finished at start-up (§3.7)
 
         if (keepAwake)
@@ -1180,7 +1247,7 @@ public class Engine
             keepAwake = false;
             S.ExecEnd = Hw.ExecState();
         }
-        if (live)
+        if (live && !fast)
         {
             S.EndFull = Hw.ReadFullByInstance();
             S.BrightnessEnd = Hw.ReadBrightness();
@@ -1190,7 +1257,7 @@ public class Engine
         {
             S.ReportPath = paths[0]; S.CsvPath = paths[1];
             AddEvent("report_saved", "Report saved", "ev", null);
-            if (!QaNoWindow && !SuppressReportOpen) { try { OpenFile(paths[0]); } catch { } }
+            if (!QaNoWindow && !SuppressReportOpen && !fast) { try { OpenFile(paths[0]); } catch { } }
         }
         else
         {
@@ -1235,6 +1302,11 @@ public class Engine
                 }
                 long from = S.LastSampleMs ?? S.StartedMs;
                 string kind = PowerEvents.ClassifyRecovery(Hw.Events(from - 60000, Hw.Now()));
+                // Last seen on battery within 3% of Windows' critical level: the battery ran out (or Windows acted
+                // before the logger could), unless the user shut down.
+                Sample lastS = Samples.Count > 0 ? Samples[Samples.Count - 1] : null;
+                int critR = S.StartInfo != null ? S.StartInfo.CriticalPct : 5;
+                if (kind != "shutdown_user" && lastS != null && !lastS.Ac && S.LastPct.HasValue && S.LastPct.Value <= critR + 3) kind = "battery_ran_out";
                 try { OpenCsv(dir, false); } catch { }
                 End(kind, false);
                 if (csv != null) { try { csv.Dispose(); } catch { } csv = null; }
@@ -1311,6 +1383,8 @@ public class Engine
         ck["battery"] = cBattery; ck["pct96"] = cPct96; ck["unplugged"] = cUnplugged; ck["chargeLimitHint"] = cCapHint;
         ck["startAnyway"] = StartAnywayOffered(curPct, curAc, cBattery);   // v16 §2 (D2)
         ck["alarmPct"] = AlarmPct;
+        ck["criticalPct"] = CritPct; ck["criticalAction"] = CritAction;
+        ck["criticalLine"] = Battery.CriticalLine(CritPct, CritAction);   // "Windows hibernates at 5%"
         d["checks"] = ck;
         d["armed"] = Armed;
         d["countdownEndsMs"] = CountdownEndsMs;
@@ -1346,6 +1420,7 @@ public class Engine
             if (S.ManualStart != null) { Dictionary<string, object> m = new Dictionary<string, object>(); m["pct"] = S.ManualStart.Pct; m["ms"] = S.ManualStart.Ms; ss["manualStart"] = m; }
             else ss["manualStart"] = null;
             ss["sleepMs"] = SleepMs();
+            ss["preSaving"] = S.PreSaving;
             d["session"] = ss;
             d["samples"] = sampleDicts.ToArray();
             d["events"] = eventDicts.ToArray();

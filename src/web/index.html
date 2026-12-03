@@ -297,6 +297,7 @@ tr.new td{animation:hl 1.4s ease-out}
       <div class="bdet" id="bdet"></div>
       <div class="actions">
         <label for="alarmPct">Alarm at <input type="number" id="alarmPct" min="1" max="100" value="15">%</label><span class="msg" id="alarmMsg" hidden></span>
+        <span class="critnote" id="critNote">Logs until Windows' critical battery action</span>
         <span class="spacer"></span>
         <button id="pauseBtn">‖ Pause</button>
         <details class="exportDropdown" id="runExport">
@@ -363,7 +364,7 @@ tr.new td{animation:hl 1.4s ease-out}
       <div class="alarmbox" role="alertdialog" aria-labelledby="alarmT">
         <div class="pct" id="alarmPctV">15%</div>
         <div class="t" id="alarmT">Battery level reached</div>
-        <div class="s" id="alarmS">Plug in the charger soon (recommended). Logging continues until you stop it. Beeping until you click OK.</div>
+        <div class="s" id="alarmS">Low battery. Logging continues until Windows' critical battery action.</div>
         <div class="sound" id="soundNote" hidden>Click anywhere to enable the alarm sound</div>
         <button class="primary huge" id="aOk">OK</button>
       </div>
@@ -553,7 +554,11 @@ function rowLabel(e) {
     case 'low_battery': case 'critical_battery': case 'plan': return e.note || (e.type === 'plan' ? 'Power plan changed' : e.type === 'low_battery' ? 'Battery low' : 'Battery critical');
     case 'display_off': return 'Display off';
     case 'display_on': return 'Display on';
-    case 'alarm': return 'Alarm at ' + pct(e.pct);
+    case 'alarm': return e.note || 'Alarm at ' + pct(e.pct);
+    case 'lid_closed': return 'Lid closed';
+    case 'lid_opened': return 'Lid opened';
+    case 'presave': return 'Near Windows\' critical level: report kept saved on the Desktop';
+    case 'critical_action': case 'session_end': return e.note || L.endReason(e.type, e.pct, e.elapsedS);
     case 'stop': return 'Stopped by tech';
     case 'hibernated': return L.endReason('hibernated', e.pct, e.elapsedS);
     case 'recovered': return L.endReason(e.note || 'logger_stopped', e.pct, e.elapsedS);
@@ -567,11 +572,11 @@ function rowLabel(e) {
     case 'wake': case 'wake_paused': return e.type === 'wake' ? 'Woke up · resumed' : 'Woke up · still paused';
     case 'battery_removed': return 'Battery removed';
     case 'battery_added': return 'Battery added';
-    case 'battery_ran_out': return 'Battery ran out: Windows hibernated';
+    case 'battery_ran_out': return e.note || 'Battery ran out';
     default: return e.type;
   }
 }
-function rowKind(e) { return e.type === 'reading' ? '' : e.type === 'gap' ? 'gap' : (e.type === 'charger_in' || e.type === 'pause' || e.type === 'sleep') ? 'ps' : (e.type === 'alarm' || e.type === 'report_failed' || e.type === 'battery_ran_out') ? 'alarm' : 'ev'; }
+function rowKind(e) { return e.type === 'reading' ? '' : e.type === 'gap' ? 'gap' : (e.type === 'charger_in' || e.type === 'pause' || e.type === 'sleep') ? 'ps' : (e.type === 'alarm' || e.type === 'report_failed' || e.type === 'battery_ran_out' || e.type === 'critical_action') ? 'alarm' : 'ev'; }
 function rowHtml(r, live) {
   return '<tr class="' + rowKind(r) + (live ? ' new' : '') + '"><td>' + clock(r.ms) + '</td><td>' + esc(rowLabel(r)) + '</td><td class="n">' +
     (r.pct == null ? '' : r.pct + '%') + '</td><td class="n">' + wh(r.mwh) + '</td><td class="n">' + w(r.rateMw) + '</td><td class="n">' +
@@ -806,7 +811,9 @@ function renderStats(s, v, n, sess, bats) {
   var alarmPct = sess ? sess.alarmPct : 15;
   setText('pct', n.pct == null ? '--%' : n.pct + '%');
   setStyle('battFill', 'width', (n.pct || 0) + '%');
-  setText('pctSub', 'alarm at ' + alarmPct + '%');
+  var ck = s.checks || {};
+  setText('pctSub', 'alarm at ' + alarmPct + '%' + (ck.criticalLine ? ' · ' + ck.criticalLine : ''));
+  setText('critNote', 'Logs until Windows\' critical battery action' + (ck.criticalLine ? ' (' + ck.criticalLine + ')' : ''));
   if (running) {
     var et = L.etaText(s.live ? live.etaToAlarmS : clientEta(sess), s.live ? live.etaStable : undefined), eta = et.v;
     setText('eta', eta == null ? 'Measuring…' : eta); setProp('eta', 'className', eta == null ? 'v m' : 'v');
@@ -851,7 +858,7 @@ function renderDone(s, sess, bats) {
   var tail = r.kind === 'alarm' && endEv ? 'alarm reached at ' + hm(endEv.ms) : (r.reason || 'Test finished');
   var ranOut = r.kind === 'battery_ran_out';
   setProp('doneBox', 'className', ranOut ? 'done ranout' : 'done');
-  setText('doneMark', ranOut ? '!' : '✓'); setText('doneTitle', ranOut ? 'Battery ran out' : 'Test finished');
+  setText('doneMark', ranOut ? '!' : '✓'); setText('doneTitle', ranOut ? 'Battery ran out' : r.kind === 'critical_action' ? 'Windows critical battery action' : 'Test finished');
   setText('range', ranOut ? L.ranOutLine(r.endPct, r.runtimeS) : (r.startEnd ? r.startEnd + ' · ' : '') + tail);
   setText('doneManual', r.manualNote || ''); setProp('doneManual', 'hidden', !r.manualNote);
   var html = r.files && r.files.html;
@@ -1029,12 +1036,12 @@ function renderAlarm(s, sess) {
     var r = s.result || {};
     $('alarmPctV').textContent = sess.alarmPct + '%';
     $('alarmS').textContent = sess.status === 'done' && (!r.files || !r.files.html)
-      ? 'The test was manually stopped, but its report could not be saved to the Desktop. Plugging in is recommended. Beeping until you click OK.'
-      : 'Plug in the charger soon (recommended). Logging continues until you stop it. Beeping until you click OK.';
+      ? 'The test ended, but its report could not be saved to the Desktop. Plugging in is recommended.'
+      : 'Low battery (alarm level ' + sess.alarmPct + '%). Logging continues until Windows\' critical battery action' + (s.checks && s.checks.criticalLine ? ' (' + s.checks.criticalLine + ')' : '') + '.';
     unlockAudio();
     setProp('soundNote', 'hidden', !(audio && audio.state === 'suspended'));
     $('alarm').hidden = false;
-    beep(); stopBeep(); beepTimer = setInterval(beep, 4000);
+    beep(); stopBeep();   // one beep; the box stays until OK and the test keeps logging
   } else if (!on && !$('alarm').hidden) { $('alarm').hidden = true; stopBeep(); }
 }
 $('aOk').onclick = function () {

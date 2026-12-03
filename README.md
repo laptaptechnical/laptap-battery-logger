@@ -10,8 +10,12 @@ an HTML report and a CSV to the Desktop when the test ends.
 - **Start:** no Start button in the normal flow. A checklist (battery found · charged to 96% or more · charger
   unplugged), then "All conditions are met, starting logging in 3.. 2.. 1..", then a big LOGGING band.
 - **Live log:** every reading and event appears the moment it's taken, newest first, and the whole test can be scrolled.
-- **Battery alarm:** choose an alarm level from 1% up to the current battery level. It alerts and recommends plugging in
-  the charger, but logging continues until you manually stop the test.
+- **Battery alarm:** choose an alarm level from 1% up to the current battery level. It logs "Low battery", beeps once
+  and shows a box; logging continues until Windows' critical battery action (e.g. "Windows hibernates at 5%").
+- **Saved before the laptop goes off:** from 3% above the critical level the logger reads every 10 s and keeps the
+  Desktop report and CSV saved after each reading. A suspend or shutdown at the critical level writes the final report
+  ("Windows critical battery action … at x% after h:mm"); a sleep above it only pauses the test. If the power is cut
+  anyway, the next start finishes the report from the saved data ("Battery ran out at x% after h:mm").
 - **Export and media:** export the log as CSV or PDF (choose **Save as PDF** in the print dialog); play looping video
   from the bundled clip or a file on the computer, with mute/unmute controls.
 - **Safer closing:** closing the logger asks for confirmation to help prevent accidentally ending the app.

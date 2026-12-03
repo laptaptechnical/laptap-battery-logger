@@ -299,7 +299,7 @@ static class V16Tests
         k.Data["TargetState"] = "5"; h5.Evs.Add(k);
         SleepFor(e5, h5, p5, 20 * 60000, true);
         Ok(e5.S.Status == "done" && e5.S.EndKind == "battery_ran_out", "critical hibernate → battery_ran_out");
-        Ok(e5.S.EndText.StartsWith("Battery ran out: Windows hibernated at "), "result: " + e5.S.EndText);
+        Ok(e5.S.EndText.StartsWith("Battery ran out at "), "result: " + e5.S.EndText);
         Eq(1, Count(e5, "battery_ran_out"), "battery_ran_out event");
         Ok(e5.S.ReportPath != null, "the report is still saved");
         ClearSessions();

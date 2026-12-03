@@ -29,18 +29,22 @@ public static class Report
     {
         SessionData S = en.S;
         Dictionary<string, object> d = new Dictionary<string, object>();
-        double run = Rules.CountedTime(S.Segments);
-        double? avg = Rules.AvgW(S.Segments);
+        List<Seg> segs = SegsNow(S);   // = S.Segments once the test is done
+        double run = Rules.CountedTime(segs);
+        double? avg = Rules.AvgW(segs);
         StaticInfo si = S.StartInfo ?? en.Info;
         double? full = si.TotalFull(), design = si.TotalDesign();
         double?[] h = Rules.Health(full, design);
+        bool done = S.Status == "done";
         d["kind"] = S.EndKind;
-        d["reason"] = S.EndText;
-        d["startEnd"] = P(S.StartPct) + " → " + P(S.EndPct);
+        // A near-critical save while still logging says so, and when it was saved.
+        d["reason"] = done ? S.EndText : "Still logging · saved " + Rules.ToLocal(S.LastSampleMs ?? Rules.NowMs()).ToString("HH:mm:ss", Inv)
+            + " at " + P(S.LastPct) + " after " + Rules.FmtHm(run) + " · " + Battery.CriticalLine(si.CriticalPct, si.CriticalAction);
+        d["startEnd"] = P(S.StartPct) + " → " + P(done ? S.EndPct : S.LastPct);
         d["alarmAck"] = !S.Alarm || S.AlarmAck;
         d["runtimeS"] = run;
         d["startPct"] = S.StartPct; d["endPct"] = S.EndPct;
-        d["estFullS"] = Rules.EstFull(S.Segments);
+        d["estFullS"] = Rules.EstFull(segs);
         d["estFullEnergyS"] = Rules.EstFullEnergy(full, avg);
         d["avgW"] = avg.HasValue ? (object)Math.Round(avg.Value, 2) : null;
         d["minW"] = S.MinW.HasValue ? (object)Math.Round(S.MinW.Value, 2) : null;
@@ -82,7 +86,7 @@ public static class Report
     public static string EstFullText(SessionData S, object estS)
     {
         if (estS != null) return Rules.FmtHm(Convert.ToDouble(estS, Inv));
-        return Rules.CountedDrop(S.Segments) < 10 ? "n/a (too short to estimate)" : "n/a";
+        return Rules.CountedDrop(SegsNow(S)) < 10 ? "n/a (too short to estimate)" : "n/a";
     }
 
     // v16 §6 (D10): which video played and how long it was on screen, against the counted time.
@@ -152,7 +156,7 @@ public static class Report
         d["runtime"] = Hm(r["runtimeS"]);
         d["estFull"] = r["estFullText"]; d["estFullEnergy"] = Hm(r["estFullEnergyS"]);
         d["logoHtml"] = LogoImgHtml(); d["manualNote"] = r["manualNote"]; d["video"] = r["videoText"];
-        d["avgW"] = W(S.Segments.Count > 0 ? Rules.AvgW(S.Segments) : null); d["minW"] = W(S.MinW); d["maxW"] = W(S.MaxW);
+        List<Seg> segsNow = SegsNow(S); d["avgW"] = W(segsNow.Count > 0 ? Rules.AvgW(segsNow) : null); d["minW"] = W(S.MinW); d["maxW"] = W(S.MaxW);
         double?[] h = Rules.Health(si.TotalFull(), si.TotalDesign());
         d["healthPct"] = h[1].HasValue ? h[1].Value.ToString("0.0", Inv) + "%" : "n/a";   // shown value: min(100, raw)
         List<double?> ends = new List<double?>();
@@ -351,16 +355,47 @@ public static class Report
 
     public static string Html(Engine en) { return "<!DOCTYPE html>\n" + Rules.FillReport(Template(en.IndexHtml), ReportData(en)); }
 
+    // The report + CSV. A report already saved for this test (the near-critical saves) is overwritten in place; if
+    // that fails (the CSV is open in Excel), a fresh name is used. Each file is written whole, then swapped in, so a
+    // power cut mid-write leaves the previous copy.
     public static string[] SaveAll(Engine en)
     {
+        string html = Html(en), csvText = CsvText(en);
+        string old = en.S.ReportPath;
+        if (!string.IsNullOrEmpty(old) && old.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+        {
+            string b0 = old.Substring(0, old.Length - 5);
+            try { WriteWhole(b0 + ".html", html, new UTF8Encoding(false)); WriteWhole(b0 + ".csv", csvText, Bom); return new string[] { b0 + ".html", b0 + ".csv" }; }
+            catch (Exception ex) { LastError = ex; }
+        }
         try
         {
             string b = FreeBase(Desktop(), BaseName(en), new string[] { ".html", ".csv" });
-            File.WriteAllText(b + ".html", Html(en), new UTF8Encoding(false));
-            File.WriteAllText(b + ".csv", CsvText(en), Bom);
+            WriteWhole(b + ".html", html, new UTF8Encoding(false));
+            WriteWhole(b + ".csv", csvText, Bom);
             return new string[] { b + ".html", b + ".csv" };
         }
         catch (Exception ex) { LastError = ex; return null; }
+    }
+
+    static void WriteWhole(string f, string text, Encoding enc)
+    {
+        string tmp = f + ".tmp";
+        using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        { byte[] pre = enc.GetPreamble(), b = enc.GetBytes(text); fs.Write(pre, 0, pre.Length); fs.Write(b, 0, b.Length); fs.Flush(true); }
+        if (File.Exists(f)) File.Replace(tmp, f, null); else File.Move(tmp, f);
+    }
+
+    // The counted segments, with the open one (a test still logging) ending at its last reading.
+    public static List<Seg> SegsNow(SessionData S)
+    {
+        List<Seg> l = new List<Seg>(S.Segments);
+        if (S.OpenSeg != null && S.LastSampleMs.HasValue && S.LastSampleMs.Value >= S.OpenSeg.StartMs)
+        {
+            Seg o = new Seg(); o.StartMs = S.OpenSeg.StartMs; o.StartPct = S.OpenSeg.StartPct; o.StartMwh = S.OpenSeg.StartMwh;
+            o.EndMs = S.LastSampleMs.Value; o.EndPct = S.LastPct; o.EndMwh = S.LastMwh; l.Add(o);
+        }
+        return l;
     }
 
     // I1: after OK, rewrite the same report file so it no longer says "Alarm not acknowledged".

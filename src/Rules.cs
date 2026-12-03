@@ -251,7 +251,9 @@ public static class Rules
         if (pct.HasValue && (pct.Value < 0 || pct.Value > 100)) pct = null;
     }
 
-    public static string EndReason(string kind, double? pct, double sec)
+    public static string EndReason(string kind, double? pct, double sec) { return EndReason(kind, pct, sec, null); }
+    // action: the plan's critical battery action (BATACTIONCRIT), for "critical_action".
+    public static string EndReason(string kind, double? pct, double sec, int? action)
     {
         string at = (pct.HasValue ? Num(pct.Value) + "%" : "n/a") + " after " + FmtHm(sec);
         switch (kind)
@@ -259,12 +261,22 @@ public static class Rules
             case "alarm": return "Ended at alarm";
             case "stop": return "Stopped early";
             case "hibernated": return "Hibernated at " + at;
-            case "battery_ran_out": return "Battery ran out: Windows hibernated at " + at;   // v16 D7
+            case "battery_ran_out": return "Battery ran out at " + at;   // v16 D7: found at the next wake or start
+            case "critical_action": return "Windows critical battery action (" + ActionNoun(action) + ") at " + at;
+            case "session_end": return "Windows shut down at " + at;
             case "shutdown": return "Shut down at " + at;
             case "shutdown_user": return "Shut down by user at " + at;
             case "logger_stopped": return "Logger stopped at " + at;
             default: return "Stopped early";
         }
+    }
+
+    static string ActionNoun(int? a)
+    {
+        if (a == 1) return "sleep";
+        if (a == 2) return "hibernate";
+        if (a == 3) return "shut down";
+        return "hibernate/shut down";
     }
 
     public static string PowerState(bool ac, bool charging, double? pct)

@@ -173,7 +173,8 @@ test('Logging: green LOGGING band, elapsed, the 4 tiles, Stop test; no chart, no
     await L.step(5000, 5000);
     const s = await stage(L);
     assert.match(s, /LOGGING/); assert.match(s, /elapsed/);
-    assert.match(s, /Alarm at 15%\. Plug in soon \(recommended\); logging continues until you stop it\./);
+    assert.match(s, /Alarm at 15%\. Logging continues until Windows' critical battery action\./);
+    assert.match(s, /Logs until Windows' critical battery action/);
     for (const k of ['Charge', 'Time to alarm', 'Power', 'Health']) assert.match(s, new RegExp(k));
     assert.match(s, /About \d+ h \d+ min\nupdates as it runs/); assert.match(s, /avg 9\.9 W/);
     assert.ok(await vis(L, SEL.stop)); assert.match(await L.text(SEL.stop), /Stop test/);
@@ -208,17 +209,17 @@ test('Stop test asks in a modal; End test → Done screen', () => {
 });
 
 // ---------------- alarm while Logging ----------------
-test('alarm box while logging: "15%", charger recommendation, logging continues, OK → ack', () => {
+test('alarm box while logging: "15%", logging continues to the critical action, OK → ack', () => {
   const exe = new FakeExe151({ pct: 100, ac: true });
   return withExe(exe, {}, async (L) => {
     await toLogging(L, exe);
     exe.at += MIN; exe.drain(15); exe.end('alarm'); await L.step(5000);
     const o = await overlay(L);
-    assert.match(o, /15%/); assert.match(o, /Plug in the charger soon \(recommended\)/); assert.match(o, /Logging continues until you stop it/);
+    assert.match(o, /15%/); assert.match(o, /Low battery \(alarm level 15%\)/); assert.match(o, /Logging continues until Windows' critical battery action/);
     assert.equal(exe.S.status, 'running');
     await L.click(SEL.alarmOk); await L.run(300);
     assert.ok(exe.count('/api/ack-alarm', 'POST') >= 1);
-    assert.doesNotMatch(await overlay(L), /Plug in the charger soon/);
+    assert.doesNotMatch(await overlay(L), /Low battery \(alarm level/);
     assert.match(await L.text('#bigWord'), /LOGGING/);
   });
 });

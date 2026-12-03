@@ -332,17 +332,17 @@ test('bug 6a: one AudioContext, made when the alarm shows (the exe starts Edge w
   exe.drain(15); exe.end('alarm'); await L.step(6000);
   assert.equal((await L.probe()).audio.contexts, 1);
 }); });
-test('bug 6b: alarm rings while logging continues, then acks without stopping the test', () => {
+test('bug 6b: alarm beeps once while logging continues, then acks without stopping the test', () => {
   const exe = new FakeExe();
   return withExe(exe, {}, async (L) => {
     exe.post('/api/start'); exe.unplug(); exe.drain(15); exe.end('alarm'); await L.step(6000);
     assert.ok(await L.page.isVisible('#alarm'));
     assert.equal(await txt(L, '#alarmT'), 'Battery level reached');
-    assert.match(await txt(L, '#alarmS'), /Plug in the charger soon \(recommended\)\. Logging continues until you stop it\./);
+    assert.match(await txt(L, '#alarmS'), /Low battery \(alarm level 15%\)\. Logging continues until Windows' critical battery action/);
     assert.equal(exe.S.status, 'running', 'threshold alarm does not end logging');
     await L.run(12_000);
     let { audio } = await L.probe();
-    assert.equal(audio.contexts, 1); assert.ok(audio.starts >= 6, `beeps ${audio.starts}`);
+    assert.equal(audio.contexts, 1); assert.equal(audio.starts, 2, 'one beep (two tones), not repeated');
     await L.click('#aOk'); await L.run(100);
     assert.ok(!(await L.page.isVisible('#alarm')));
     assert.ok(exe.calls.some(c => c.p === '/api/ack-alarm'));

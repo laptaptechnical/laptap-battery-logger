@@ -53,6 +53,7 @@ static class HelperTests
             V16Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             WindowTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             PowerDetailTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); }, fx);
+            CriticalTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             CsvRoundTrip();
             Parsers();
             PeFlags(exe);
@@ -273,14 +274,14 @@ static class HelperTests
         HasKeys(s, "state", "rev", "version", "nowMs", "checks", "armed", "countdownEndsMs", "nextStep", "app", "live", "unit", "batteries", "now", "session", "samples", "events", "result");
         HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media", "quitting", "ownWindow");
         HasKeys(((Dictionary<string, object>)s["app"])["media"], "app.media", "packaged", "sizeBytes");
-        HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct");
+        HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct", "criticalPct", "criticalAction", "criticalLine");
         HasKeys(((Dictionary<string, object>)s["app"])["update"], "app.update", "phase", "version", "bytes", "total", "percent", "note");
         HasKeys(s["live"], "live", "avgW", "etaToAlarmS", "etaStable", "healthPct");
         Eq(AppVersion.Version, s["version"], "version");
         HasKeys(s["unit"], "unit", "maker", "model", "serial", "computerName");
         foreach (object b in (IList)s["batteries"]) HasKeys(b, "batteries[]", "id", "maker", "chemistry", "designMwh", "fullMwh", "fullEndMwh", "cycles", "nowMwh", "rateMw", "state", "voltageMv", "serial", "pct", "currentMa", "tempC", "status");
         HasKeys(s["now"], "now", "pct", "mwh", "fullMwh", "rateMw", "ac", "charging", "saver");
-        HasKeys(s["session"], "session", "id", "status", "startedMs", "alarmPct", "alarmPctMax", "alarm", "alarmAck", "segments", "pausedSinceMs", "pauseReasons", "manualStart", "sleepMs");
+        HasKeys(s["session"], "session", "id", "status", "startedMs", "alarmPct", "alarmPctMax", "alarm", "alarmAck", "segments", "pausedSinceMs", "pauseReasons", "manualStart", "sleepMs", "preSaving");
         foreach (object g in (IList)((Dictionary<string, object>)s["session"])["segments"]) HasKeys(g, "segments[]", "startMs", "endMs", "startPct", "endPct", "startMwh", "endMwh");
         foreach (object x in (IList)s["samples"]) HasKeys(x, "samples[]", "rev", "ms", "elapsedS", "pct", "mwh", "fullMwh", "rateMw", "rateSrc", "voltageMv", "ac", "saver");
         Ok(((IList)s["events"]).Count == 0, "no events in the fake engine's published list (added directly)");
@@ -322,6 +323,7 @@ static class HelperTests
 
             // I3: a Desktop that can't be written gives null + the error, never a silent success.
             Report.QaOutDir = Path.Combine(tmp, "no-such-folder");
+            en.S.ReportPath = null;   // no earlier save of this test to overwrite
             Report.LastError = null;
             Ok(Report.SaveAll(en) == null, "I3: SaveAll returns null when the Desktop can't be written");
             Ok(Report.LastError != null, "I3: the error is kept for error.txt");

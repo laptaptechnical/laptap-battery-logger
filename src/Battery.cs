@@ -29,6 +29,7 @@ public class StaticInfo
     public bool Saver;
     public int CriticalPct = 5;
     public int? LowPct;   // the plan's "low battery" level (powercfg BATLEVELLOW, DC); null = not read
+    public int? CriticalAction;   // the plan's critical battery action on battery (BATACTIONCRIT, DC): 0 nothing, 1 sleep, 2 hibernate, 3 shut down
 
     public double? TotalFull()
     {
@@ -198,6 +199,7 @@ public static class Battery
         si.PowerPlan = ReadPlan();
         si.CriticalPct = ReadCriticalPct();
         si.LowPct = ParseDcIndex(RunHidden(Powercfg(), "/q SCHEME_CURRENT SUB_BATTERY BATLEVELLOW", 5000));
+        si.CriticalAction = ParseDcIndex(RunHidden(Powercfg(), "/q SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT", 5000));
         si.Windows = WindowsVersion();
         Native.SYSTEM_POWER_STATUS ps;
         if (Native.GetSystemPowerStatus(out ps)) si.Saver = (ps.SystemStatusFlag & 1) == 1;
@@ -326,6 +328,18 @@ public static class Battery
         int v = Convert.ToInt32(m.Groups[1].Value, 16);
         return v >= 0 && v <= 100 ? v : 5;
     }
+    // "hibernates" / "sleeps" / "shuts down" / "does nothing"; null = not read (shown as "acts").
+    public static string CriticalActionWord(int? a)
+    {
+        if (!a.HasValue) return null;
+        switch (a.Value) { case 0: return "does nothing"; case 1: return "sleeps"; case 2: return "hibernates"; case 3: return "shuts down"; default: return null; }
+    }
+    // "Windows hibernates at 5%" (or "Windows acts at 5%" when the action was not read).
+    public static string CriticalLine(int critPct, int? action)
+    {
+        return "Windows " + (CriticalActionWord(action) ?? "acts") + " at " + critPct + "%";
+    }
+
     public static int? ParseDcIndex(string s)
     {
         Match m = DcIndex.Match(s ?? "");

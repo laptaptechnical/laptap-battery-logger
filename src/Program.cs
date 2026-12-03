@@ -185,8 +185,16 @@ static class Program
                 if (cmd == null) return;
                 Command c = new Command(); c.Name = cmd; c.Body = new Dictionary<string, object>(); c.Body["ms"] = Rules.NowMs();
                 try { server.Commands.Add(c); } catch { return; }
-                if (cmd == "suspend") c.Done.Wait(1500);
+                if (cmd == "suspend") c.Done.Wait(3000);   // at the critical level this writes the final report
             });
+            // Shutdown / sign-out: "end" blocks the session thread until the final report is written (≤ 4 s).
+            WebHost.SessionEnding = delegate(string phase)
+            {
+                Command c = new Command(); c.Name = "session-ending"; c.Body = new Dictionary<string, object>(); c.Body["phase"] = phase;
+                try { server.Commands.Add(c); } catch { return; }
+                c.Done.Wait(phase == "end" ? 4000 : 1000);
+            };
+            PowerNotify.StartSession(delegate(string phase) { WebHost.SessionEnding(phase); });
             PowerNotify.StartSettings(delegate(string kind, string value)   // plan change, display on/off: logged in a test
             {
                 Command c = new Command(); c.Name = "power-setting"; c.Body = new Dictionary<string, object>();

@@ -104,6 +104,7 @@ public static class WebHost
     // Program talks to the window only through these (no WebView2 types here, so nothing loads the SDK too early).
     public static Action BringUp = delegate { };
     public static Action CloseWindow = delegate { };
+    public static Action<string> SessionEnding = delegate { };   // shutdown / sign-out: "query" | "end" (Program sets it)
 
     // Extracts the DLLs, then starts the window. False at once = use the Edge window (no runtime, no DLLs).
     public static bool TryStartWindow(string url, Func<bool> testRunning, Action requestQuit, Action ready, Action<Exception> failed)
@@ -235,6 +236,15 @@ public class AppWindow : Form
     // X / Alt+F4: the page shows the Laptap box; if the page can't (not loaded, hung), a native box asks instead.
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        // Windows is shutting down or signing out: save the final report (the session window does the same; the
+        // engine runs it once) and let the window go without the quit path, which would mark the test "Stopped early".
+        if (e.CloseReason == CloseReason.WindowsShutDown && !allowClose)
+        {
+            closedByApp = true; allowClose = true;
+            try { WebHost.SessionEnding("end"); } catch { }
+            base.OnFormClosing(e);
+            return;
+        }
         if (!WindowRules.AskOnClose(e.CloseReason, allowClose)) { base.OnFormClosing(e); return; }
         e.Cancel = true;
         if (asking) return;

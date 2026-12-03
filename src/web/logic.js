@@ -163,6 +163,9 @@
       case 'shutdown': return 'Shut down at ' + at;
       case 'shutdown_user': return 'Shut down by user at ' + at;
       case 'logger_stopped': return 'Logger stopped at ' + at;
+      case 'battery_ran_out': return 'Battery ran out at ' + at;
+      case 'critical_action': return 'Windows critical battery action at ' + at;
+      case 'session_end': return 'Windows shut down at ' + at;
       default: return 'Stopped early';
     }
   }
@@ -329,7 +332,7 @@
       o.why = 'resumed';
       var g = sess.sleepMs || 0;
       o.sub = 'Resumed after sleep. ' + fmtElapsed(g / 1000) + ' asleep, not counted.';
-    } else o.sub = 'Alarm at ' + sess.alarmPct + '%. Plug in soon (recommended); logging continues until you stop it.';
+    } else o.sub = 'Alarm at ' + sess.alarmPct + '%. Logging continues until Windows\' critical battery action.';
     return o;
   }
 
@@ -379,7 +382,7 @@
   function quitQuestion(testRunning) { return testRunning ? 'A test is running. Quit and save the report so far?' : 'Quit Battery Logger?'; }
 
   // D7: "Windows hibernated at 4% after 3:12 (counted time)".
-  function ranOutLine(pct, sec) { return 'Windows hibernated at ' + (pct == null ? 'n/a' : pct + '%') + ' after ' + fmtHm(sec) + ' (counted time)'; }
+  function ranOutLine(pct, sec) { return 'Battery ran out at ' + (pct == null ? 'n/a' : pct + '%') + ' after ' + fmtHm(sec) + ' (counted time)'; }
 
   // v15.2.1: the automatic restart runs only when an update is ready and the logger is idle (same rule as Restart now).
   function autoRestart(s) {
