@@ -1,12 +1,12 @@
 // Battery-Logger/v14/tests/logic.test.js
-// node --test tests/   (no npm installs). Every case comes from fixtures/rules.json, which HelperTests.cs also runs.
+// node --test tests/   (no npm installs). Every case comes from fixtures/shared/rules.json, which HelperTests.cs and the Mac's swift test also run.
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const L = require('../src/web/logic.js');
-const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'rules.json'), 'utf8'));
+const F = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'shared', 'rules.json'), 'utf8'));
 
 const near = (a, b, msg) => (a == null || b == null) ? assert.equal(a, b, msg) : assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} vs ${b}`);
 
@@ -256,4 +256,24 @@ test('time to alarm: first estimate, then "About"', () => {
   assert.deepEqual(L.etaText(null, false), { v: null, s: '' });
   assert.equal(L.etaText(5400, false).s, 'first estimate, refining');
   assert.match(L.etaText(5400, true).v, /^About 1/);
+});
+
+test('platform words: Windows and Mac', () => {
+  assert.equal(L.words('windows').saver, 'Battery saver'); assert.equal(L.words('mac').saver, 'Low Power Mode');
+  assert.equal(L.words().os, 'Windows'); assert.equal(L.words('mac').os, 'macOS');
+  assert.equal(L.words('windows').diag, 'Opening Laptap Diagnostics in PowerShell.');
+  assert.equal(L.words('mac').diagFail, "Couldn't open Terminal.");
+  assert.equal(L.ranOutLine(4, 11520), 'Battery ran out at 4% after 3:12 (counted time)');
+  assert.equal(L.ranOutLine(4, 11520, 'mac'), 'macOS put the Mac to sleep at 4% after 3:12 (counted time)');
+});
+test('Done facts: Pauses merges sleeps, System per platform, saved folder', () => {
+  assert.deepEqual(L.pausesFact({ pauseCount: 0, sleepCount: 0 }), { v: '0', s: 'none' });
+  assert.equal(L.pausesFact({ pauseCount: 2, pauseS: 420, sleepCount: 1, sleepS: 750 }).v, '2 + 1 sleep');
+  assert.equal(L.pausesFact({ pauseCount: 0, sleepCount: 1, sleepS: 60 }).v, '0 + 1 sleep');
+  assert.deepEqual(L.systemFact({ windows: 'Windows 11 Pro', plan: 'Balanced' }, 'windows'), { v: 'Windows 11 Pro', s: 'Power plan: Balanced' });
+  assert.deepEqual(L.systemFact({ windows: 'macOS 12.7.6', plan: 'n/a' }, 'mac'), { v: 'macOS 12.7.6', s: '' });
+  assert.equal(L.savedTitle({ html: 'C:\Users\t\Desktop\a.html' }), 'Report saved to the Desktop');
+  assert.equal(L.savedTitle({ html: null }), 'Report not saved to the Desktop');
+  assert.equal(L.savedTitle({ html: '/Users/t/Desktop/a.html', folder: '/Users/t/Desktop' }), 'Report saved to the Desktop');
+  assert.equal(L.savedTitle({ html: '/Users/t/Documents/Laptap Battery Logger/a.html', folder: '/Users/t/Documents/Laptap Battery Logger' }), 'Report saved to Documents');
 });

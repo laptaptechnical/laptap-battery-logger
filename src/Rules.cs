@@ -1,5 +1,5 @@
 // src/Rules.cs
-// Pure numeric rules: the C# copy of src/web/logic.js. tests/fixtures/rules.json is run against both.
+// Pure numeric rules: the C# copy of src/web/logic.js. tests/fixtures/shared/rules.json is run against both (and the Mac's Rules.swift).
 // C# 5 only (built with the .NET Framework csc): no $"", no ?., no nameof.
 using System;
 using System.Collections;

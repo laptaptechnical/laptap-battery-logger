@@ -1,0 +1,7 @@
+{
+    "_note":  "Cross-language vector: signed by tools/KeyTools.cs with a throwaway TEST key; verified by the Mac\u0027s swift test (CryptoKit). Never a real key.",
+    "x":  "936b269f42e246477d3d3808e4fac5a56310c68face8a07fc9ad186b8633fa2e",
+    "y":  "9eda21d2feb20a51d9b894fa125219d82d405ee81c25d64d74c8fe1471036ff1",
+    "manifest":  "{\"format\":1,\"product\":\"laptap-battery-logger\",\"platform\":\"mac\",\"release\":17,\"version\":\"15.5.0\",\"tag\":\"v15.5.0\",\"published\":\"2026-12-03\",\"zip\":{\"asset\":\"Laptap-Battery-Logger-mac.zip\",\"sha256\":\"abababababababababababababababababababababababababababababababab\",\"size\":15000000}}",
+    "sig":  "IfLaxFtEU502xl+uJ7EsGPK5mfRWLBatAkRsOCnQFTFXHDDJs5W12NCgVGWTt+68cZPIFIRgTGTHSMXoOXPqJQ=="
+}

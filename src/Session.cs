@@ -569,6 +569,7 @@ public class Engine
         if (qs == null) app["quitting"] = null;
         else { Dictionary<string, object> q = new Dictionary<string, object>(); q["step"] = qs; app["quitting"] = q; }
         app["ownWindow"] = WindowOwned;
+        app["platform"] = "windows";   // the Mac app sends "mac"; the page picks its wording from this
         return app;
     }
 

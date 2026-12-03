@@ -1,0 +1,109 @@
+# .github/workflows/mac.yml — builds the Mac app on GitHub's free macOS runners.
+# On a pushed tag v*: build (universal) + unit tests → smoke test on Intel and Apple Silicon → attach the zip to a
+# PRE-RELEASE (clients ignore pre-releases). The owner's release command then signs update-mac.json on the owner's PC
+# and publishes. Manual run: a test build kept as a workflow artifact; it never touches a release.
+# Rules: never replace an attached zip, never edit a published release, no signing key here, actions pinned by SHA.
+name: mac
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Keys from src/UpdateKeys.cs
+        run: bash mac/bundle/gen-keys.sh
+      - name: Unit tests
+        working-directory: mac
+        run: swift test -Xswiftc -DTESTHOOKS
+      - name: Build the app
+        run: bash mac/bundle/make-app.sh
+      - name: Check the build
+        run: |
+          set -euo pipefail
+          APP="mac/.build/app/Laptap Battery Logger.app"
+          lipo -archs "$APP/Contents/MacOS/LaptapBatteryLogger"
+          codesign -dv "$APP" 2>&1 | tee /tmp/cs.txt
+          grep -q "Signature=adhoc" /tmp/cs.txt
+          cmp "$APP/Contents/Resources/update-keys.txt" mac/.build/update-keys.txt
+          test ! -e "$APP/Contents/Resources/media/loop.webm"
+          SIZE=$(stat -f%z mac/.build/app/Laptap-Battery-Logger-mac.zip)
+          echo "zip bytes: $SIZE"
+          test "$SIZE" -lt 209715200
+          cat mac/.build/app/BUILD-INFO.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-zip
+          path: mac/.build/app/Laptap-Battery-Logger-mac.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-zip
+      - name: Unzip and self-test
+        run: |
+          set -euo pipefail
+          uname -m
+          ditto -x -k Laptap-Battery-Logger-mac.zip .
+          APP="Laptap Battery Logger.app"
+          codesign --verify --deep --strict "$APP"
+          "$APP/Contents/MacOS/LaptapBatteryLogger" --self-test --no-window
+          echo "self-test passed on $(uname -m)"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-zip
+      - name: Attach to the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ASSET=Laptap-Battery-Logger-mac.zip
+          if INFO=$(gh release view "$TAG" -R "$REPO" --json isPrerelease,isDraft,assets 2>/dev/null); then
+            PRE=$(echo "$INFO" | jq -r '.isPrerelease or .isDraft')
+            if [ "$PRE" != "true" ]; then echo "::error::Release $TAG is already published; it is never edited from here."; exit 1; fi
+            if echo "$INFO" | jq -e --arg a "$ASSET" '.assets[] | select(.name == $a)' >/dev/null; then
+              echo "::error::$ASSET is already attached to $TAG; it is never replaced (its hash would change)."; exit 1
+            fi
+          else
+            gh release create "$TAG" -R "$REPO" --verify-tag --prerelease --title "$TAG" \
+              --notes "Mac build attached. The owner's release command adds the signed files and publishes."
+          fi
+          gh release upload "$TAG" "$ASSET" -R "$REPO"
+          echo "attached $ASSET to $TAG (pre-release)"

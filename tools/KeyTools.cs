@@ -111,6 +111,33 @@ public static class KeyTools
         }
     }
 
+    // Checks a signature against "X:Y" hex public keys (release.ps1 checks update-mac.json with the field keys).
+    public static bool Verify(byte[] data, string sigB64, string[] xyPairs)
+    {
+        byte[] sig;
+        try { sig = Convert.FromBase64String(sigB64.Trim()); } catch (FormatException) { return false; }
+        if (sig.Length != 64) return false;
+        byte[] hash;
+        using (SHA256 sha = SHA256.Create()) hash = sha.ComputeHash(data);
+        foreach (string pair in xyPairs)
+        {
+            string[] xy = pair.Trim().Split(':');
+            if (xy.Length != 2 || xy[0].Length != 64 || xy[1].Length != 64) continue;
+            byte[] blob = new byte[72];
+            Buffer.BlockCopy(Encoding.ASCII.GetBytes("ECS1"), 0, blob, 0, 4);   // BCRYPT_ECDSA_PUBLIC_P256_MAGIC
+            blob[4] = 32;
+            for (int i = 0; i < 32; i++) { blob[8 + i] = Convert.ToByte(xy[0].Substring(i * 2, 2), 16); blob[40 + i] = Convert.ToByte(xy[1].Substring(i * 2, 2), 16); }
+            try
+            {
+                using (CngKey k = CngKey.Import(blob, CngKeyBlobFormat.EccPublicBlob))
+                using (ECDsaCng e = new ECDsaCng(k))
+                    if (e.VerifyHash(hash, sig)) return true;
+            }
+            catch (CryptographicException) { }   // not a point on the curve: not this key
+        }
+        return false;
+    }
+
     public static bool FixedEquals(byte[] a, byte[] b)
     {
         if (a == null || b == null || a.Length != b.Length) return false;

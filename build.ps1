@@ -87,6 +87,7 @@ if (Test-Path -LiteralPath $sibling) {
     Write-Host 'logo.svg = the laptapenterprises artwork (hash match)'
 }
 $video = $null
+# assets\video\loop-mac.mp4 is the Mac app's own video (mac/bundle/make-app.sh); the exe never embeds it.
 foreach ($v in @('assets\video\loop.webm', 'assets\video\loop.mp4')) { $p = Join-Path $PSScriptRoot $v; if (Test-Path -LiteralPath $p) { $video = $p; break } }
 $res = @('/resource:src\web\index.html,index.html', '/resource:src\web\logic.js,logic.js', "/resource:$logo,brand/logo.svg", "/resource:$icon,brand/favicon.ico",
         "/resource:$wv2\Microsoft.Web.WebView2.Core.dll,wv2/Microsoft.Web.WebView2.Core.dll", "/resource:$wv2\Microsoft.Web.WebView2.WinForms.dll,wv2/Microsoft.Web.WebView2.WinForms.dll",
@@ -164,6 +165,11 @@ $files = @(Get-ChildItem -LiteralPath $outDir -Force)
 if ($files.Count -ne 1) { throw ($Out + '\ must hold exactly one file, found: ' + (($files | ForEach-Object Name) -join ', ')) }
 $kb = [Math]::Round((Get-Item -LiteralPath $exe).Length / 1KB, 1)
 Write-Host "$Out\Laptap Battery Logger.exe = $kb KB"
-& (Join-Path $PSScriptRoot 'tools\size-gates.ps1') -Exe $exe -Video $video
+# Laptops on v15.2.7 or older refuse an update exe over 20 MiB, so the exe stays under it while any may be in use.
+& (Join-Path $PSScriptRoot 'tools\size-gates.ps1') -Exe $exe -Video $video -MaxExe 20971520
+# The Mac video never goes into the exe.
+$mp4 = @([Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe)).GetManifestResourceNames() | Where-Object { $_ -like '*.mp4' })
+if ($mp4.Count -gt 0) { throw ('the exe holds an .mp4 resource: ' + ($mp4 -join ', ')) }
+Write-Host 'no .mp4 inside the exe'
 Write-Host ''
 Write-Host 'BUILD OK'

@@ -79,6 +79,7 @@ static class WindowTests
         Dictionary<string, object> app = en.AppDict();
         Eq("Closing…", ((Dictionary<string, object>)app["quitting"])["step"], "app.quitting.step for the page");
         Eq(true, app["ownWindow"], "app.ownWindow");
+        Eq("windows", app["platform"], "app.platform");
 
         // mid-test quit: the partial report + CSV are saved as "Stopped early" and NOT opened
         FakeHw h2 = new FakeHw(); long[] p2 = { h2.T };

@@ -164,6 +164,7 @@ tr.new td{animation:hl 1.4s ease-out}
 .done .right{padding:clamp(16px,4cqh,36px) clamp(20px,4cqw,48px);display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:clamp(10px,2.6cqh,22px) 24px}
 .fact .k{font-size:12px;color:var(--muted)}
 .fact .v{font-size:clamp(22px,5.4cqh,38px);font-weight:700;line-height:1.1}
+.fact .v.sm{font-size:clamp(16px,3.4cqh,24px);overflow-wrap:anywhere}
 .fact .s{font-size:12px;color:var(--muted)}
 
 
@@ -198,6 +199,8 @@ tr.new td{animation:hl 1.4s ease-out}
 
 .toast{position:absolute;top:50px;right:14px;z-index:6;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:15px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .toast i{width:22px;height:22px;border-radius:50%;background:var(--go);color:#fff;display:grid;place-items:center;font-style:normal;font-size:13px}
+.toast.badt i{background:var(--bad)}
+.toast .fix{height:24px;padding:0 10px;font-size:12px;margin-left:6px;background:var(--bg);color:var(--accent);border:0}
 
 @container (max-width:760px){
   .pre{grid-template-columns:1fr;justify-items:start}
@@ -262,7 +265,6 @@ tr.new td{animation:hl 1.4s ease-out}
     <div class="co"><h1>Battery Logger</h1><small>Laptap Enterprises, Inc.</small></div>
     <span class="unit" id="unit"></span>
     <span class="spacer"></span>
-    <span class="hmsg" id="diagMsg" role="alert" hidden></span>
     <button class="hbtn" id="diagBtn">Execute Laptap Diagnostics</button>
     <span class="chip off" id="helper" hidden></span>
     <span class="chip" id="updChip" hidden></span>
@@ -374,7 +376,7 @@ tr.new td{animation:hl 1.4s ease-out}
         <button class="primary huge" id="aOk">OK</button>
       </div>
     </div>
-    <div class="toast" id="toast" role="status" hidden><i>✓</i><span id="toastT"></span></div>
+    <div class="toast" id="toast" role="status" hidden><i id="toastI">✓</i><span id="toastT"></span><button class="fix" id="toastFix" hidden>Try again</button></div>
     <div class="ov" id="quitOv" hidden>
       <div class="quitbox" role="alertdialog" aria-labelledby="quitQ"><p class="t" id="quitQ">Quit Battery Logger?</p>
         <div class="btns"><button class="primary" id="quitYes">Quit</button><button id="quitNo">Cancel</button></div></div>
@@ -562,8 +564,8 @@ function rowLabel(e) {
     case 'charger_in': return 'Charger plugged in · paused';
     case 'charger_out': return 'Unplugged · resumed';
     case 'gap': return 'Gap ' + L.fmtHm(((e.toMs || e.ms) - (e.fromMs || e.ms)) / 1000) + ' · ' + (e.note && e.note !== 'unknown' ? 'laptop ' + e.note : 'unknown');
-    case 'saver_on': return 'Battery saver on';
-    case 'saver_off': return 'Battery saver off';
+    case 'saver_on': return W().saver + ' on';
+    case 'saver_off': return W().saver + ' off';
     case 'ac_in': return 'Charger plugged in';
     case 'ac_out': return 'Charger unplugged · still paused';
     case 'low_battery': case 'critical_battery': case 'plan': return e.note || (e.type === 'plan' ? 'Power plan changed' : e.type === 'low_battery' ? 'Battery low' : 'Battery critical');
@@ -573,7 +575,7 @@ function rowLabel(e) {
     case 'diagnostics': return 'Laptap Diagnostics opened';
     case 'lid_closed': return 'Lid closed';
     case 'lid_opened': return 'Lid opened';
-    case 'presave': return 'Near Windows\' critical level: report kept saved on the Desktop';
+    case 'presave': return 'Near ' + W().os + '\' critical level: report kept saved';
     case 'critical_action': case 'session_end': return e.note || L.endReason(e.type, e.pct, e.elapsedS);
     case 'stop': return 'Stopped by tech';
     case 'hibernated': return L.endReason('hibernated', e.pct, e.elapsedS);
@@ -725,6 +727,9 @@ function modeOf(stage) {
   return 'ready';
 }
 
+// app.platform "mac" swaps a few strings (L.words); the layout is the same on both.
+function plat() { return st.snap && st.snap.app && st.snap.app.platform === 'mac' ? 'mac' : 'windows'; }
+function W() { return L.words(plat()); }
 function render(s) {
   var title = 'Laptap Enterprises, Inc. - Battery Logger v' + (s.version || (s.app && s.app.version) || '');   // same text as the own window (Edge fallback)
   if (document.title !== title) document.title = title;
@@ -742,8 +747,7 @@ function render(s) {
     var seen = null; try { seen = sessionStorage.getItem('laptapToastShown'); } catch (e) {}
     if (seen !== app.version) {
       try { sessionStorage.setItem('laptapToastShown', app.version); } catch (e) {}
-      setText('toastT', 'Updated to v' + app.version); setProp('toast', 'hidden', false);
-      clearTimeout(toastTimer); toastTimer = setTimeout(function () { setProp('toast', 'hidden', true); }, 5000);
+      showToast('Updated to v' + app.version);
     }
   }
 
@@ -775,7 +779,9 @@ function renderPre(s, v, n, ck, app) {
       step = 'Plug in and charge to 96%';
       hint = ck.startAnyway ? '' : 'The charger is unplugged and the battery is too low to start.'; break;
     case 'charge': key = 'charge' + p; art = battSvg(p, { bolt: 1 });
-      step = 'Charging… wait for 96%'; hint = Math.max(0, 96 - (p || 0)) + '% to go. Leave the charger in.' + (ck.chargeLimitHint ? ' Check the battery charge-limit setting.' : ''); break;
+      if (ck.chargeLimitHint) { step = 'Charging stopped at ' + p + '%'; hint = W().capHint; }
+      else { step = 'Charging… wait for 96%'; hint = Math.max(0, 96 - (p || 0)) + '% to go. Leave the charger in.'; }
+      break;
     case 'waitupd':
       var dp = upd.phase === 'downloading' ? (upd.percent || 0) : 100;
       key = 'dl' + dp; art = dlSvg(dp); big = dp + '<small>%</small>';
@@ -811,7 +817,7 @@ function renderCountdown() {
 }
 
 function renderRun(s, v, n, sess) {
-  var paused = v.stage === 'paused', b = L.bandView151(sess, n, st.events);
+  var paused = v.stage === 'paused', b = L.bandView151(sess, n, st.events, plat());
   setProp('band', 'className', paused ? 'band pause' : 'band log');
   setText('bigWord', paused ? 'PAUSED' : 'LOGGING');
   setProp('wDot', 'hidden', paused); setProp('wBars', 'hidden', !paused);
@@ -840,7 +846,7 @@ function renderStats(s, v, n, sess, bats) {
   setStyle('battFill', 'width', (n.pct || 0) + '%');
   var ck = s.checks || {};
   setText('pctSub', 'alarm at ' + alarmPct + '%' + (ck.criticalLine ? ' · ' + ck.criticalLine : ''));
-  setText('critNote', 'Logs until Windows\' critical battery action' + (ck.criticalLine ? ' (' + ck.criticalLine + ')' : ''));
+  setText('critNote', 'Logs until ' + W().crit + (ck.criticalLine ? ' (' + ck.criticalLine + ')' : ''));
   if (running) {
     var et = L.etaText(s.live ? live.etaToAlarmS : clientEta(sess), s.live ? live.etaStable : undefined), eta = et.v;
     setText('eta', eta == null ? 'Measuring…' : eta); setProp('eta', 'className', eta == null ? 'v m' : 'v');
@@ -855,7 +861,7 @@ function renderStats(s, v, n, sess, bats) {
   var hp = live.healthPct != null ? live.healthPct : (cap ? L.health(cap.full, cap.design).raw : null);
   setText('health', healthText(hp));
   setText('healthSub', cap ? wh(cap.full) + ' of ' + wh(cap.design) + ' Wh' : 'n/a');
-  var det = '<div class="bl"><b>Battery saver</b><span>' + (n.saver ? 'On' : 'Off') + '</span></div>' +
+  var det = '<div class="bl"><b>' + W().saver + '</b><span>' + (n.saver ? 'On' : 'Off') + '</span></div>' +
     (bats || []).map(function (b, i) {
       var d = L.batteryDetail(b, i);
       return '<div class="bl"><b>' + esc(d.name) + '</b>' + d.items.map(function (x) { return '<span><i>' + esc(x[0]) + '</i> ' + esc(x[1]) + '</span>'; }).join('') + '</div>';
@@ -874,7 +880,7 @@ function renderStats(s, v, n, sess, bats) {
   }
 }
 
-function fact(k, v, s) { return '<div class="fact"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>'; }
+function fact(k, v, s, cls) { return '<div class="fact"><div class="k">' + esc(k) + '</div><div class="v' + (cls ? ' ' + cls : '') + '">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>'; }
 function baseName(p) { return p ? String(p).replace(/^.*[\\\/]/, '') : ''; }
 function renderDone(s, sess, bats) {
   var r = s.result || {}, cap = capOf(bats);
@@ -885,28 +891,28 @@ function renderDone(s, sess, bats) {
   var tail = r.kind === 'alarm' && endEv ? 'alarm reached at ' + hm(endEv.ms) : (r.reason || 'Test finished');
   var ranOut = r.kind === 'battery_ran_out';
   setProp('doneBox', 'className', ranOut ? 'done ranout' : 'done');
-  setText('doneMark', ranOut ? '!' : '✓'); setText('doneTitle', ranOut ? 'Battery ran out' : r.kind === 'critical_action' ? 'Windows critical battery action' : 'Test finished');
-  setText('range', ranOut ? L.ranOutLine(r.endPct, r.runtimeS) : (r.startEnd ? r.startEnd + ' · ' : '') + tail);
+  setText('doneMark', ranOut ? '!' : '✓'); setText('doneTitle', ranOut ? 'Battery ran out' : r.kind === 'critical_action' ? W().os + ' critical battery action' : 'Test finished');
+  setText('range', ranOut ? L.ranOutLine(r.endPct, r.runtimeS, plat()) : (r.startEnd ? r.startEnd + ' · ' : '') + tail);
   setText('doneManual', r.manualNote || ''); setProp('doneManual', 'hidden', !r.manualNote);
   var html = r.files && r.files.html;
   setProp('saved', 'className', html ? 'saved' : 'saved bad');
-  setText('savedT', html ? 'Report saved to the Desktop' : 'Report not saved to the Desktop');
+  setText('savedT', L.savedTitle(r.files));
   setText('savedF', html ? baseName(html) + ' · .csv' : '');
   setProp('openBtn', 'hidden', !html);
   setProp('csvBtn', 'hidden', !!html);   // the save failed: the CSV can be tried again (I3)
   var est = r.estFullEnergyS != null ? r.estFullEnergyS : r.estFullS;
-  var pauses = r.pauseCount || 0, sleeps = r.sleepCount || 0, brows = L.batteryRows(bats), multi = brows.length > 1;
+  var pf = L.pausesFact(r), sf = L.systemFact(r, plat()), brows = L.batteryRows(bats), multi = brows.length > 1;
   var estTxt = est != null ? L.fmtHMin(est) : (r.estFullText && /too short/.test(r.estFullText) ? 'n/a (too short to estimate)' : 'n/a');
   setHtml('facts',
     fact('est. 100 → 0%', estTxt, r.estFullEnergyS != null ? 'from energy used' : 'from the % drop') +
     fact('Health', multi ? brows.map(function (b) { return b.health; }).join(' · ') : healthText(r.healthPct),
       multi ? brows.map(function (b) { return b.name.toLowerCase(); }).join(' · ') : (cap ? wh(cap.full) + ' of ' + wh(cap.design) + ' Wh' : '')) +
     fact('Average draw', r.avgW == null ? 'n/a' : (+r.avgW).toFixed(1) + ' W', r.minW != null && r.maxW != null ? 'min ' + (+r.minW).toFixed(1) + ' · max ' + (+r.maxW).toFixed(1) + ' W' : '') +
-    fact('Cycles', multi ? brows.map(function (b) { return b.cycles; }).join(' · ') : cyclesText(bats), 'reported by Windows') +
-    fact('Pauses', String(pauses), pauses ? L.fmtHMin(r.pauseS) + ' paused' : 'none') +
-    fact('Sleep pauses', String(sleeps), sleeps ? L.fmtElapsed(r.sleepS) + ', not counted' : 'none') +
-    fact('Video', L.videoFact(r.video).v, L.videoFact(r.video).s) +
-    fact('Brightness', r.brightnessStart == null ? 'n/a' : r.brightnessStart + '% → ' + (r.brightnessEnd == null ? 'n/a' : r.brightnessEnd + '%'), 'battery saver ' + (r.saver || 'n/a')));
+    fact('Cycles', multi ? brows.map(function (b) { return b.cycles; }).join(' · ') : cyclesText(bats), 'reported by ' + W().os) +
+    fact('Pauses', pf.v, pf.s) +
+    fact('Video', L.videoFact(r.video).v, L.videoFact(r.video).s, 'sm') +
+    fact('Brightness', r.brightnessStart == null ? 'n/a' : r.brightnessStart + '% → ' + (r.brightnessEnd == null ? 'n/a' : r.brightnessEnd + '%'), (plat() === 'mac' ? W().saver : 'battery saver') + ' ' + (r.saver || 'n/a')) +
+    fact('System', sf.v, sf.s, 'sm'));
 }
 
 // ---------------- update modal + header chip (§6.3) ----------------
@@ -1064,7 +1070,7 @@ function renderAlarm(s, sess) {
     $('alarmPctV').textContent = sess.alarmPct + '%';
     $('alarmS').textContent = sess.status === 'done' && (!r.files || !r.files.html)
       ? 'The test ended, but its report could not be saved to the Desktop. Plugging in is recommended.'
-      : 'Low battery (alarm level ' + sess.alarmPct + '%). Logging continues until Windows\' critical battery action' + (s.checks && s.checks.criticalLine ? ' (' + s.checks.criticalLine + ')' : '') + '.';
+      : 'Low battery (alarm level ' + sess.alarmPct + '%). Logging continues until ' + W().crit + (s.checks && s.checks.criticalLine ? ' (' + s.checks.criticalLine + ')' : '') + '.';
     unlockAudio();
     setProp('soundNote', 'hidden', !(audio && audio.state === 'suspended'));
     $('alarm').hidden = false;
@@ -1215,14 +1221,22 @@ function quitPoll() {   // a fast poll shows each step until the exe is gone (th
 }
 $('vid').addEventListener('error', function () { if ($('vid').__src && !vid.err) { vid.err = true; if (st.snap) render(st.snap); } });
 $('cancelBtn').onclick = function () { command('/api/cancel', null, 'preMsg'); };
-// Laptap Diagnostics: the exe starts its own fixed command in a new PowerShell window; a failure shows beside the button.
-$('diagBtn').onclick = function () {
-  setProp('diagMsg', 'hidden', true);
+// Laptap Diagnostics: the app starts its own fixed command (PowerShell on Windows, Terminal on a Mac).
+// The result shows as a toast; a failure's toast carries a Try again button (the error detail is its tooltip).
+function showToast(text, fix, title) {
+  setText('toastT', text); setProp('toast', 'title', title || '');
+  setProp('toast', 'className', fix ? 'toast badt' : 'toast'); setText('toastI', fix ? '!' : '✓');
+  setProp('toastFix', 'hidden', !fix); $('toastFix').onclick = fix ? function () { setProp('toast', 'hidden', true); fix(); } : null;
+  setProp('toast', 'hidden', false);
+  clearTimeout(toastTimer); toastTimer = setTimeout(function () { setProp('toast', 'hidden', true); }, fix ? 10000 : 5000);
+}
+function runDiagnostics() {
   api('/api/diagnostics', 'POST').then(function (r) {
-    if (r && r.ok === false) { setText('diagMsg', r.error || 'Couldn\'t open Laptap Diagnostics.'); setProp('diagMsg', 'title', r.error || ''); setProp('diagMsg', 'hidden', false); }
+    if (r && r.ok === false) showToast(W().diagFail, runDiagnostics, r.error || ''); else showToast(W().diag);
     return poll();
-  }, function () { setText('diagMsg', 'Couldn\'t reach the logger.'); setProp('diagMsg', 'hidden', false); });
-};
+  }, function () { showToast('Couldn\'t reach the logger.', runDiagnostics); });
+}
+$('diagBtn').onclick = runDiagnostics;
 $('newBtn').onclick = function () { command('/api/new', null, 'doneMsg'); };
 $('openBtn').onclick = function () { command('/api/open-report', null, 'doneMsg'); };
 $('csvBtn').onclick = function () {

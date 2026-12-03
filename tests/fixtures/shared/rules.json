@@ -1,5 +1,5 @@
 {
-  "_note": "Shared by tests/logic.test.js (logic.js) and tests/HelperTests.cs (Rules.cs). Same inputs, same answers.",
+  "_note": "Shared by tests/logic.test.js (logic.js), tests/HelperTests.cs (Rules.cs) and mac/Tests (Rules.swift). Same inputs, same answers.",
   "intervalFor": [
     [100, 15, true, 60], [21, 15, true, 60], [20, 15, true, 30], [18, 15, true, 10], [17, 15, true, 10],
     [15, 15, true, 10], [10, 15, false, 60], [null, 15, true, 60], [40, 40, true, 10]

@@ -49,27 +49,40 @@ Leave PowerShell open and follow its prompts. After any confirmed changes are co
 and build, checks that the new app starts, signs the update files, updates `VERSION` to the selected version,
 automatically increments the internal `release=` number, then creates a Git commit and matching `v` tag.
 
-When asked `Push to GitHub now? (Y/N)`, type `Y` and press Enter. The script pushes the commit and tag, then opens
-the release folder for the version it selected:
+When asked `Push to GitHub now? (Y/N)`, type `Y` and press Enter. The script pushes the commit and tag. The tag
+starts the **mac** workflow on GitHub (`.github/workflows/mac.yml`), which builds the Mac app, tests it on Apple
+Silicon and Intel runners, and attaches `Laptap-Battery-Logger-mac.zip` to a pre-release for the tag. The script
+waits for that zip (a HEAD request every minute, up to 25 minutes), checks that it was built from the tag's commit and
+carries the same update keys, then writes and signs `update-mac.json` with the same key as `update.json`. A planned key
+rotation happens only after that. Then it opens the release folder for the version it selected:
 
 ```text
 release\v<your-version>
 ```
 
-It contains these three files:
+It contains these six files:
 
 ```text
 Laptap-Battery-Logger.exe
 update.json
 update.json.sig
+Laptap-Battery-Logger-mac.zip
+update-mac.json
+update-mac.json.sig
 ```
+
+`-MacOnly <version>` resumes a tagged release from the push (push, wait, sign the Mac manifest, rotate).
+`-SkipMac` makes a Windows-only release; with the version of an already tagged release it finishes that release
+Windows-only.
 
 ### Upload to GitHub
 
-1. Open the repository on GitHub and select **Releases** > **Draft a new release**.
-2. Choose the tag shown by the release script (it starts with `v`) and use the same tag as the release title.
-3. Add all three files from the opened release folder. Do not rename them.
-4. Publish the release.
+1. Open the repository on GitHub and select **Releases**, then open the pre-release named like the tag and click
+   **Edit**.
+2. Add all six files from the opened release folder. Do not rename them.
+3. Untick **Set as a pre-release** and click **Update release**.
+
+`releases/latest` ignores pre-releases, so no laptop or Mac sees the release until this step.
 
 The release is now available to staff laptops for self-update. If you answered `N` at the push prompt, the commit
 and tag are still only on this PC; push them before creating the GitHub release.
@@ -81,6 +94,14 @@ powershell -ExecutionPolicy Bypass -File .\tools\release.ps1 X.Y.Z
 ```
 
 Replace `X.Y.Z` with the new version (without a `v` prefix).
+
+## Mac app
+
+The Mac app is in `mac/` (Swift package: `LaptapBatteryLoggerCore` + the app). It is built only on GitHub's macOS
+runners; this PC has no Swift toolchain. To make a test build without a release, open **Actions** → **mac** → **Run
+workflow**; the zip is attached to the run as an artifact. `mac/bundle/make-app.sh` assembles the universal
+`Laptap Battery Logger.app` (ad-hoc signed, icon from `src\laptap.ico`, video `assets\video\loop-mac.mp4`) and
+zips it. The Mac reads `update-mac.json`; Windows reads `update.json`.
 
 ## Bundled video (only when replacing it)
 
@@ -95,3 +116,6 @@ The script writes `assets\video\loop.webm`, keeps the full video runtime (within
 stereo audio as Opus. There is no fixed size cap on the video, executable, or signed update download. Existing installs
 with older updater size caps may need a one-time manual installation of a larger release. Do not commit the original
 large video unless it is needed separately.
+
+The Mac video is made from the same source with `-Platform mac` (H.264 + AAC in `assets\video\loop-mac.mp4`).
+The Windows exe never embeds it.

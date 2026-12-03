@@ -31,8 +31,11 @@ Your **primary** key stays on this PC, locked to your Windows user. Nobody else 
    the release. Then it builds and tests everything, signs the release, checks the signature with the new exe, saves
    the version and tags the release.
 2. It asks **"Push to GitHub now? (Y/N)"**. Type **Y** and press Enter.
-3. A folder opens with three files: `update.json`, `update.json.sig`, `Laptap-Battery-Logger.exe`.
-4. **If Microsoft Defender flags the exe:** submit that exact release file (repeat for any later release that gets
+3. It shows **"Waiting for the Mac build… (GitHub, about 10 minutes)"**. Leave PowerShell open. GitHub builds the Mac
+   app and puts it on a release marked "Pre-release". The script then downloads it, checks it and signs it.
+4. A folder opens with six files: `Laptap-Battery-Logger.exe`, `update.json`, `update.json.sig`,
+   `Laptap-Battery-Logger-mac.zip`, `update-mac.json`, `update-mac.json.sig`.
+5. **If Microsoft Defender flags the exe:** submit that exact release file (repeat for any later release that gets
    flagged):
    1. Open https://www.microsoft.com/en-us/wdsi/filesubmission and sign in with a Microsoft account.
    2. Choose **Software developer**, then **Microsoft Defender Antivirus**.
@@ -40,10 +43,29 @@ Your **primary** key stays on this PC, locked to your Windows user. Nobody else 
    4. Choose **Incorrectly detected as malware/malicious** (or "not detected" if nothing was flagged yet) and write:
       "In-house battery test tool for Laptap Enterprises. Updates itself from our public GitHub releases."
    5. Click **Continue**, then **Submit**. Microsoft answers by email, usually within a few days.
-5. On https://github.com/laptaptechnical/laptap-battery-logger click **Releases** → **Draft a new release**.
-6. In "Choose a tag" pick the `v` version tag created by the script. Use that same tag as the title.
-7. Drag the three files from the opened folder into the box at the bottom.
-8. Click **Publish release**. Done.
+6. On https://github.com/laptaptechnical/laptap-battery-logger click **Releases**.
+7. Open the release named like the version (it says **Pre-release**) and click **Edit** (the pencil).
+8. Drag the six files from the opened folder into the box at the bottom. If GitHub asks about the Mac zip that is
+   already there, replace it (it is the same file).
+9. Untick **Set as a pre-release**, then click **Update release**. Done.
+10. **Mac stick:** copy `Laptap-Battery-Logger-mac.zip` onto the USB stick next to the Windows exe.
+
+### If the Mac step doesn't finish
+
+- **You typed N at "Push to GitHub now?":** it says "The Mac step didn't run". When you're ready, run
+  `powershell -ExecutionPolicy Bypass -File .\tools\release.ps1 -MacOnly 15.5.0` (your version). It asks to push,
+  then waits for the Mac build and signs it.
+- **It says "The Mac step didn't finish":** the Windows files are ready. Open **Actions** on GitHub and look at the
+  "mac" run. When it's fixed, run the same `-MacOnly` command. To release for Windows only, run
+  `powershell -ExecutionPolicy Bypass -File .\tools\release.ps1 -SkipMac 15.5.0` (your version) and publish only the
+  three Windows files. Macs stay on their version.
+- A planned key change waits until one of those finishes, so both manifests are signed with the same key.
+
+## First time on a Mac
+
+1. Copy `Laptap-Battery-Logger-mac.zip` onto the stick, open the stick in Finder and double-click the zip.
+2. Double-click **Laptap Battery Logger**.
+3. If the Mac says it "can't be opened", follow [MAC-FIRST-OPEN.md](./MAC-FIRST-OPEN.md).
 
 ## If something goes wrong
 

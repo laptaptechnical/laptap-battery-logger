@@ -1,6 +1,6 @@
 // Battery-Logger/v14/src/web/logic.js
 // Pure rules for the Battery Logger page. No DOM, no timers. Loaded by the page (<script src="logic.js">)
-// and by the node tests (require). Rules.cs holds the same numeric rules in C#; tests/fixtures/rules.json proves both agree.
+// and by the node tests (require). Rules.cs holds the same numeric rules in C#; tests/fixtures/shared/rules.json proves both agree (the Mac app runs it too).
 (function (root) {
   'use strict';
 
@@ -310,7 +310,7 @@
   // §3/§4: the band while running. pauseReasons' first entry names the pause; a manual pause with the charger in
   // can't resume (D4). After a sleep, the green band says "resumed".
   var WHY = { manual: 'by you', charger: 'charger plugged in', sleep: 'laptop asleep' };
-  function bandView151(sess, now, events) {
+  function bandView151(sess, now, events, platform) {
     sess = sess || {}; now = now || {};
     var reasons = sess.pauseReasons || (sess.status === 'paused' ? ['charger'] : []);
     var o = { why: null, sub: '', resume: false, resumeOff: false, manual: null };
@@ -332,7 +332,7 @@
       o.why = 'resumed';
       var g = sess.sleepMs || 0;
       o.sub = 'Resumed after sleep. ' + fmtElapsed(g / 1000) + ' asleep, not counted.';
-    } else o.sub = 'Alarm at ' + sess.alarmPct + '%. Logging continues until Windows\' critical battery action.';
+    } else o.sub = 'Alarm at ' + sess.alarmPct + '%. Logging continues until ' + words(platform).crit + '.';
     return o;
   }
 
@@ -381,8 +381,47 @@
   // the quit box's question.
   function quitQuestion(testRunning) { return testRunning ? 'A test is running. Quit and save the report so far?' : 'Quit Battery Logger?'; }
 
-  // D7: "Windows hibernated at 4% after 3:12 (counted time)".
-  function ranOutLine(pct, sec) { return 'Battery ran out at ' + (pct == null ? 'n/a' : pct + '%') + ' after ' + fmtHm(sec) + ' (counted time)'; }
+  // D7: "Battery ran out at 4% after 3:12 (counted time)"; Mac: "macOS put the Mac to sleep at 4% after 3:12 (counted time)".
+  function ranOutLine(pct, sec, platform) {
+    var at = (pct == null ? 'n/a' : pct + '%') + ' after ' + fmtHm(sec) + ' (counted time)';
+    return platform === 'mac' ? 'macOS put the Mac to sleep at ' + at : 'Battery ran out at ' + at;
+  }
+
+  // The few strings that differ on a Mac (app.platform "mac"); everything else is shared.
+  function words(platform) {
+    var m = platform === 'mac';
+    return {
+      os: m ? 'macOS' : 'Windows',
+      saver: m ? 'Low Power Mode' : 'Battery saver',
+      crit: m ? 'macOS puts the Mac to sleep' : 'Windows\' critical battery action',
+      capHint: m ? 'Optimized Battery Charging may stop at 80%. Turn it off in Battery settings.'
+        : 'A battery charge-limit setting may stop it at 80%. Turn it off in the maker\'s battery app.',
+      diag: m ? 'Opening Terminal. It may ask for this Mac\'s password.' : 'Opening Laptap Diagnostics in PowerShell.',
+      diagFail: m ? 'Couldn\'t open Terminal.' : 'Couldn\'t open Laptap Diagnostics.'
+    };
+  }
+
+  // Done facts: Pauses ("2 + 1 sleep") and System ("Windows 11 Pro" · "Power plan: Balanced" / "macOS 12.7.6").
+  function pausesFact(r) {
+    var p = (r && r.pauseCount) || 0, s = (r && r.sleepCount) || 0, sub = [];
+    if (p) sub.push(fmtHMin(r.pauseS) + ' paused');
+    if (s) sub.push('sleep ' + fmtElapsed(r.sleepS) + ' not counted');
+    return { v: s ? p + ' + ' + s + ' sleep' : String(p), s: sub.length ? sub.join(' · ') : 'none' };
+  }
+  function systemFact(r, platform) {
+    var os = (r && r.windows) || 'n/a';
+    if (platform === 'mac') return { v: os, s: '' };
+    return { v: os, s: 'Power plan: ' + ((r && r.plan) || 'n/a') };
+  }
+  // "Report saved to the Desktop" / "Report saved to Documents" (the Mac falls back there when Desktop is refused).
+  function savedTitle(files) {
+    var html = files && files.html;
+    if (!html) return 'Report not saved to the Desktop';
+    var dir = (files.folder || String(html).replace(/[\\\/][^\\\/]*$/, '')).replace(/[\\\/]+$/, '');
+    var leaf = dir.replace(/^.*[\\\/]/, '');
+    if (/^desktop$/i.test(leaf) || !files.folder) return 'Report saved to the Desktop';
+    return /[\\\/]Documents[\\\/]/i.test(dir + '/') ? 'Report saved to Documents' : 'Report saved to ' + leaf;
+  }
 
   // v15.2.1: the automatic restart runs only when an update is ready and the logger is idle (same rule as Restart now).
   function autoRestart(s) {
@@ -419,7 +458,7 @@
     countdownDigit: countdownDigit, countdownWords: countdownWords, canRestart: canRestart,
     autoRestart: autoRestart, autoRestartWords: autoRestartWords,
     startAnywayQuestion: startAnywayQuestion, bandView151: bandView151, batteryRows: batteryRows, videoShouldPlay: videoShouldPlay,
-    videoFact: videoFact, ranOutLine: ranOutLine, quitQuestion: quitQuestion, heartbeatEvery: heartbeatEvery,
+    videoFact: videoFact, ranOutLine: ranOutLine, words: words, pausesFact: pausesFact, systemFact: systemFact, savedTitle: savedTitle,quitQuestion: quitQuestion, heartbeatEvery: heartbeatEvery,
     fmtHMin: fmtHMin, batteryDetail: batteryDetail, etaText: etaText, ACTIVE_UPDATE: ACTIVE_UPDATE
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

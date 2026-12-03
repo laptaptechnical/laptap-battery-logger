@@ -1,8 +1,12 @@
 # tools/release.ps1 [version] — make a signed release (plan §5.5). Owner-run, on the owner's PC.
 #  1. offers to commit a dirty tree   2. writes VERSION (version, release + 1)   3. builds + tests (build.ps1)
 #  4. writes + signs update.json   5. checks it with the new exe's --verify-release   6. commits "Release vX" + tag vX
-#  7. asks "Push to GitHub now? (Y/N)"   8. opens the folder with the three files to upload.
-# It never creates the GitHub release itself (that's the owner's drag-and-drop, HOW-TO-RELEASE.md).
+#  7. asks "Push to GitHub now? (Y/N)"   8. waits for GitHub's Mac build (the "mac" workflow attaches the zip to a
+#     pre-release), checks it, writes + signs update-mac.json with the same key   9. only then rotates a pending key
+#  10. opens the folder with the six files to upload.
+# It never publishes the GitHub release itself (that's the owner's drag-and-drop, HOW-TO-RELEASE.md).
+# -MacOnly <ver>: resume from the push for a tagged release (push, wait, sign the Mac manifest, rotate).
+# -SkipMac: a Windows-only release; with the version of an already tagged release, finish it Windows-only (rotate).
 # Test mode (the local end-to-end test only): -NoGit -KeyFile <test key> [-TestHooks] [-Release n] -OutDir <dir>:
 # no git, VERSION untouched, signed with a throwaway test key.
 param(
@@ -12,7 +16,9 @@ param(
     [switch]$NoGit,
     [int]$Release = 0,
     [string]$OutDir,
-    [switch]$NoVideo     # v16 (M7): allow a release with no packaged video (never for the fleet)
+    [switch]$NoVideo,    # v16 (M7): allow a release with no packaged video (never for the fleet)
+    [switch]$MacOnly,
+    [switch]$SkipMac
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -21,12 +27,125 @@ if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must lo
 # U3: the test switches can never make a real (committed, tagged) release.
 if (($TestHooks -or $KeyFile -or $Release -gt 0 -or $OutDir) -and -not $NoGit) { throw '-TestHooks, -KeyFile, -Release and -OutDir are for the local test only (with -NoGit).' }
 if ($NoGit -and -not $Version) { throw 'A version is required when using -NoGit.' }
+if (($MacOnly -or $SkipMac) -and $NoGit) { throw '-MacOnly and -SkipMac are for real releases (not with -NoGit).' }
+if ($MacOnly -and $SkipMac) { throw 'Use either -MacOnly or -SkipMac.' }
+if ($MacOnly -and -not $Version) { throw 'Say which release: tools\release.ps1 -MacOnly 15.5.0' }
 if (-not ('KeyTools' -as [type])) { Add-Type -Path (Join-Path $repo 'tools\KeyTools.cs') -ReferencedAssemblies System.Core }
 Add-Type -AssemblyName System.Security
 $keyDir = Join-Path $env:APPDATA 'Laptap\BatteryLogger'
 # A failed run puts VERSION back, so the next run isn't refused for "uncommitted changes".
 $restoreVersion = $false
 trap { if ($restoreVersion) { git checkout -q -- VERSION 2>$null }; break }
+
+function Get-KeyPairs([string]$text) {
+    [regex]::Matches($text, 'new string\[\]\s*\{\s*"([0-9a-fA-F]{64})"\s*,\s*"([0-9a-fA-F]{64})"\s*\}') | ForEach-Object { ($_.Groups[1].Value + ':' + $_.Groups[2].Value).ToLowerInvariant() }
+}
+# The key that signs this release (the backup key while signing.use-backup is set). The same bytes sign both manifests.
+function Get-SigningKey {
+    if ($KeyFile) { return [KeyTools]::FromTestKeyFile([IO.File]::ReadAllBytes($KeyFile)) }   # test keys only
+    if (Test-Path (Join-Path $keyDir 'signing.use-backup')) {
+        $bk = (Get-Content (Join-Path $keyDir 'signing.use-backup')).Trim()
+        $s = Read-Host 'Passphrase of the BACKUP key (this release is signed with it)' -AsSecureString
+        $pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+        return [KeyTools]::UnprotectBackup([IO.File]::ReadAllBytes($bk), $pass)
+    }
+    $pf = Join-Path $keyDir 'signing.key'
+    if (-not (Test-Path $pf)) { throw "No signing key on this PC ($pf). Run tools\keys.ps1 new first." }
+    return [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($pf), [Text.Encoding]::ASCII.GetBytes('laptap-battery-logger-signing'), 'CurrentUser')
+}
+# The keys the laptops in the field have now: those of the newest tag older than $ver (this build's keys if none).
+function Get-FieldKeys([string]$ver, [string[]]$fallback) {
+    foreach ($t in (git tag --list 'v*' --sort=-v:refname)) {
+        if ($t -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -lt [version]$ver) {
+            return @{ keys = @(Get-KeyPairs ((git show "${t}:src/UpdateKeys.cs") -join "`n")); from = "the keys in $t" }
+        }
+    }
+    return @{ keys = $fallback; from = 'this build''s keys (first release)' }
+}
+# Planned key rotation and flag cleanup: only after both manifests are signed (or the release is finished Windows-only).
+function Invoke-KeyRotation {
+    $next = Join-Path $keyDir 'signing.next.key'
+    if (Test-Path $next) {   # planned rotation: the new key takes over after this release
+        Move-Item (Join-Path $keyDir 'signing.key') (Join-Path $keyDir ('signing.retired-' + (Get-Date -Format yyyyMMddHHmm) + '.key'))
+        Move-Item $next (Join-Path $keyDir 'signing.key')
+    }
+    foreach ($f in 'signing.use-backup', 'signing.bump') { $x = Join-Path $keyDir $f; if (Test-Path $x) { Remove-Item $x } }
+}
+# The Mac step. Returns $null when update-mac.json is signed and verified, else the reason it stopped.
+function Invoke-MacStep([string]$ver, [int]$rel, [string]$dir, [byte[]]$priv, [string[]]$current, [string[]]$field, [string]$from) {
+    $asset = 'Laptap-Battery-Logger-mac.zip'
+    $url = "https://github.com/laptaptechnical/laptap-battery-logger/releases/download/v$ver/$asset"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'
+    # A HEAD request a minute (the download URL, not the rate-limited API), for up to 25 minutes.
+    $deadline = (Get-Date).AddMinutes(25); $found = $false; $said = $false
+    while ((Get-Date) -lt $deadline) {
+        try { Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30 | Out-Null; $found = $true; break } catch { }
+        if (-not $said) { Write-Host ('Waiting for the Mac build' + [char]0x2026 + ' (GitHub, about 10 minutes)'); $said = $true }
+        Start-Sleep -Seconds 60
+    }
+    if (-not $found) { return 'the Mac zip did not appear on GitHub within 25 minutes (see the "mac" run under Actions on GitHub)' }
+    $zip = Join-Path $dir $asset
+    try { Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 900 } catch { return "could not download the Mac zip: $($_.Exception.Message)" }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $info = $null; $keysTxt = $null
+    $z = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        foreach ($e in $z.Entries) {
+            if ($e.FullName -like '*.app/Contents/Resources/BUILD-INFO.txt') { $r = New-Object IO.StreamReader($e.Open()); $info = $r.ReadToEnd(); $r.Close() }
+            elseif ($e.FullName -like '*.app/Contents/Resources/update-keys.txt') { $r = New-Object IO.StreamReader($e.Open()); $keysTxt = $r.ReadToEnd(); $r.Close() }
+        }
+    } finally { $z.Dispose() }
+    if (-not $info) { return 'BUILD-INFO.txt is missing from the Mac zip' }
+    $kv = @{}; foreach ($l in ($info -split "`n")) { if ($l -match '^\s*(\w+)=(.*)$') { $kv[$Matches[1]] = $Matches[2].Trim() } }
+    $tagCommit = (git rev-parse "refs/tags/v$ver^{commit}" | Out-String).Trim()
+    if ($kv['commit'] -ne $tagCommit) { return "the Mac zip was built from commit $($kv['commit']), not the tag's commit $tagCommit" }
+    if ($kv['version'] -ne $ver -or $kv['release'] -ne [string]$rel) { return "the Mac zip is v$($kv['version']) release $($kv['release']), not v$ver release $rel" }
+    if (-not $keysTxt) { return 'update-keys.txt is missing from the Mac zip' }
+    $zk = @($keysTxt -split "`r?`n" | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ } | Sort-Object)
+    $ck = @($current | Sort-Object)
+    if (($zk -join ',') -ne ($ck -join ',')) { return 'the Mac app''s update keys don''t match src\UpdateKeys.cs' }
+    $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $size = (Get-Item -LiteralPath $zip).Length
+    $published = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $json = "{ `"format`": 1, `"product`": `"laptap-battery-logger`", `"platform`": `"mac`", `"release`": $rel, `"version`": `"$ver`", `"tag`": `"v$ver`",`n" +
+            "  `"published`": `"$published`",`n  `"zip`": { `"asset`": `"$asset`", `"sha256`": `"$sha`", `"size`": $size } }`n"
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($json)
+    $sig = [Convert]::ToBase64String([KeyTools]::Sign($priv, $bytes))
+    if (-not [KeyTools]::Verify($bytes, $sig, $field)) { return "update-mac.json does not verify with $from. The Macs in the field would refuse it." }
+    [IO.File]::WriteAllBytes((Join-Path $dir 'update-mac.json'), $bytes)
+    [IO.File]::WriteAllText((Join-Path $dir 'update-mac.json.sig'), $sig, [Text.Encoding]::ASCII)
+    Write-Host "Mac: update-mac.json signed and verified against ${from} (zip $size bytes)"
+    return $null
+}
+
+# ---- -MacOnly <ver> / -SkipMac <ver>: finish an already tagged release ----
+$tagged = $false
+if ($Version -and -not $NoGit) { $tagged = [bool](git tag --list "v$Version") }
+if ($MacOnly -or ($SkipMac -and $tagged)) {
+    if (-not $tagged) { throw "There is no tag v$Version on this PC. Run the normal release first." }
+    $dir = Join-Path $repo "release\v$Version"
+    if (-not (Test-Path (Join-Path $dir 'update.json'))) { throw "release\v$Version has no Windows files (update.json). Run the normal release for v$Version first." }
+    $rel = 0
+    foreach ($line in (git show "v${Version}:VERSION")) { if ($line -match '^\s*release\s*=\s*(\d+)') { $rel = [int]$Matches[1] } }
+    if ($rel -le 0) { throw "No release= in VERSION at v$Version." }
+    if ($SkipMac) {
+        Invoke-KeyRotation
+        Write-Host "v$Version finished Windows-only. Macs stay on their version."
+        Start-Process explorer.exe -ArgumentList "`"$dir`""; return
+    }
+    $a = Read-Host 'Push to GitHub now? (Y/N)'
+    if ($a -notmatch '^[Yy]') { Write-Host "Not pushed. The Mac step didn't run."; return }
+    git push origin HEAD; git push origin "refs/tags/v$Version"
+    $priv = Get-SigningKey
+    $current = @(Get-KeyPairs ((git show "v${Version}:src/UpdateKeys.cs") -join "`n"))
+    $fk = Get-FieldKeys $Version $current
+    $why = Invoke-MacStep $Version $rel $dir $priv $current $fk.keys $fk.from
+    if ($why) { Write-Warning "The Mac step didn't finish: $why"; Write-Host "Try again later: tools\release.ps1 -MacOnly $Version   (or finish Windows-only: tools\release.ps1 -SkipMac $Version)"; return }
+    Invoke-KeyRotation
+    Write-Host "Six files ready in $dir"
+    Start-Process explorer.exe -ArgumentList "`"$dir`""; return
+}
 
 # ---- 1-2. clean tree, VERSION ----
 $vf = @{}
@@ -121,25 +240,11 @@ $json = "{ `"format`": 1, `"product`": `"laptap-battery-logger`", `"release`": $
 $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($json)
 [IO.File]::WriteAllBytes((Join-Path $dir 'update.json'), $bytes)
 
-if ($KeyFile) {
-    $priv = [KeyTools]::FromTestKeyFile([IO.File]::ReadAllBytes($KeyFile))   # test keys only
-} elseif (Test-Path (Join-Path $keyDir 'signing.use-backup')) {
-    $bk = (Get-Content (Join-Path $keyDir 'signing.use-backup')).Trim()
-    $s = Read-Host 'Passphrase of the BACKUP key (this release is signed with it)' -AsSecureString
-    $pass = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
-    $priv = [KeyTools]::UnprotectBackup([IO.File]::ReadAllBytes($bk), $pass)
-} else {
-    $pf = Join-Path $keyDir 'signing.key'
-    if (-not (Test-Path $pf)) { throw "No signing key on this PC ($pf). Run tools\keys.ps1 new first." }
-    $priv = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($pf), [Text.Encoding]::ASCII.GetBytes('laptap-battery-logger-signing'), 'CurrentUser')
-}
+$priv = Get-SigningKey
 $sig = [Convert]::ToBase64String([KeyTools]::Sign($priv, $bytes))
 [IO.File]::WriteAllText((Join-Path $dir 'update.json.sig'), $sig, [Text.Encoding]::ASCII)
 
 # ---- 5. verify ----
-function Get-KeyPairs([string]$text) {
-    [regex]::Matches($text, 'new string\[\]\s*\{\s*"([0-9a-fA-F]{64})"\s*,\s*"([0-9a-fA-F]{64})"\s*\}') | ForEach-Object { ($_.Groups[1].Value + ':' + $_.Groups[2].Value).ToLowerInvariant() }
-}
 if ($NoGit) {
     # Test mode: the TESTHOOKS exe trusts the test key from the environment.
     if ($KeyFile) { $env:LAPTAP_BL_TEST_PUBKEYS = [KeyTools]::Hex([KeyTools]::PublicX($priv)) + ':' + [KeyTools]::Hex([KeyTools]::PublicY($priv)) }
@@ -150,9 +255,8 @@ if ($NoGit) {
 }
 # U2 (a): the laptops in the field must accept this signature: check it against the keys of the last released version.
 $current = @(Get-KeyPairs (Get-Content -LiteralPath (Join-Path $repo 'src\UpdateKeys.cs') -Raw))
-$prevTag = (git tag --list 'v*' --sort=-v:refname | Select-Object -First 1)
-if ($prevTag) { $field = @(Get-KeyPairs ((git show "${prevTag}:src/UpdateKeys.cs") -join "`n")); $from = "the keys in $prevTag" }
-else { $field = $current; $from = 'this build''s keys (first release)' }
+$fkInfo = Get-FieldKeys $Version $current
+$field = @($fkInfo.keys); $from = $fkInfo.from
 if ($field.Count -eq 0) { throw "No public keys found in $from." }
 $fk = Join-Path $env:TEMP ('laptap-field-keys-' + [guid]::NewGuid().ToString('N') + '.txt')
 [IO.File]::WriteAllLines($fk, $field)
@@ -175,13 +279,20 @@ git commit -m "Release v$Version"
 if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
 $restoreVersion = $false
 git tag "v$Version"
-$next = Join-Path $keyDir 'signing.next.key'
-if (Test-Path $next) {   # planned rotation: the new key takes over after this release
-    Move-Item (Join-Path $keyDir 'signing.key') (Join-Path $keyDir ('signing.retired-' + (Get-Date -Format yyyyMMddHHmm) + '.key'))
-    Move-Item $next (Join-Path $keyDir 'signing.key')
-}
-foreach ($f in 'signing.use-backup', 'signing.bump') { $x = Join-Path $keyDir $f; if (Test-Path $x) { Remove-Item $x } }
+# ---- 7-10. push, the Mac step, then (only then) a pending key rotation ----
 $a = Read-Host 'Push to GitHub now? (Y/N)'
-if ($a -match '^[Yy]') { git push origin HEAD; git push origin "refs/tags/v$Version" }   # full ref: a branch may share the tag name
-else { Write-Host "Not pushed. Later: git push origin HEAD; git push origin refs/tags/v$Version" }
+if ($a -match '^[Yy]') {
+    git push origin HEAD; git push origin "refs/tags/v$Version"   # full ref: a branch may share the tag name
+    if ($SkipMac) { Invoke-KeyRotation; Write-Host 'Windows-only release (-SkipMac). Macs stay on their version.' }
+    else {
+        $why = Invoke-MacStep $Version $rel $dir $priv $current $field $from
+        if ($why) {
+            Write-Warning "The Mac step didn't finish: $why"
+            Write-Host "The Windows files are ready. Later: tools\release.ps1 -MacOnly $Version   (or finish Windows-only: tools\release.ps1 -SkipMac $Version)"
+        } else { Invoke-KeyRotation; Write-Host "Six files ready in $dir" }
+    }
+} else {
+    Write-Host "Not pushed. Later: git push origin HEAD; git push origin refs/tags/v$Version"
+    if ($SkipMac) { Invoke-KeyRotation } else { Write-Host "The Mac step didn't run. To push and finish it: tools\release.ps1 -MacOnly $Version" }
+}
 Start-Process explorer.exe -ArgumentList "`"$dir`""

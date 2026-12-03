@@ -40,7 +40,7 @@ static class HelperTests
         JavaScriptSerializer js = new JavaScriptSerializer();
         try
         {
-            RulesFixtures((Dictionary<string, object>)js.DeserializeObject(File.ReadAllText(Path.Combine(fx, "rules.json"))));
+            RulesFixtures((Dictionary<string, object>)js.DeserializeObject(File.ReadAllText(Path.Combine(Path.Combine(fx, "shared"), "rules.json"))));
             BatteryReports(fx);
             EventFixtures((Dictionary<string, object>)js.DeserializeObject(File.ReadAllText(Path.Combine(fx, "events.json"))));
             Placeholders();
@@ -272,7 +272,7 @@ static class HelperTests
         en.Publish();
         Dictionary<string, object> s = Server.Filter(en.Snapshot, 0);
         HasKeys(s, "state", "rev", "version", "boot", "nowMs", "checks", "armed", "countdownEndsMs", "nextStep", "app", "live", "unit", "batteries", "now", "session", "samples", "events", "result");
-        HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media", "quitting", "ownWindow");
+        HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media", "quitting", "ownWindow", "platform");
         HasKeys(((Dictionary<string, object>)s["app"])["media"], "app.media", "packaged", "sizeBytes");
         HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct", "criticalPct", "criticalAction", "criticalLine");
         HasKeys(((Dictionary<string, object>)s["app"])["update"], "app.update", "phase", "version", "bytes", "total", "percent", "note");

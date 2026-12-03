@@ -23,6 +23,12 @@ an HTML report and a CSV to the Desktop when the test ends.
   and swapped in at the next start, never during a test. If offline at launch, it quietly retries while idle and
   pauses those checks during logging. See [docs/HOW-TO-RELEASE.md](docs/HOW-TO-RELEASE.md).
 
+**Mac** (from v15.5): the same logger as a universal macOS app (Apple Silicon + Intel, macOS 12 or newer), in
+`mac/`. Staff copy `Laptap-Battery-Logger-mac.zip` onto the stick, double-click it, then double-click the app (see
+[docs/MAC-FIRST-OPEN.md](docs/MAC-FIRST-OPEN.md)). It shows the same page, keeps the Mac awake during a test, reads
+the battery from IOKit and updates itself from `update-mac.json`. GitHub builds it from each `v*` tag; the owner signs
+its manifest with `toolselease.ps1`.
+
 Version: `VERSION` (`version=` and `release=`) is the only place it is written. `build.ps1` generates
 `src/Version.g.cs` and `src/app.manifest` from it, and fails if a version literal appears anywhere else in `src/`.
 
@@ -33,10 +39,12 @@ Version: `VERSION` (`version=` and `release=`) is the only place it is written. 
 | `src/*.cs` | The exe (C# 5, built with the .NET Framework `csc` that ships with Windows) |
 | `src/Update*.cs` | Self-update: signed manifest, background check + download, swap + hand-off at the next start |
 | `src/web/index.html`, `src/web/logic.js` | The page and its pure rules. Both are embedded in the exe. The page also holds the report `<template>` |
-| `tests/` | `logic.test.js` (node), `HelperTests.cs` + `V15Tests.cs` (C# console tests), `e2e-update.mjs`, shared `fixtures/` |
+| `tests/` | `logic.test.js` (node), `HelperTests.cs` + `V15Tests.cs` (C# console tests), `e2e-update.mjs`, `fixtures/shared/` (read by C#, node and Swift) |
 | `test/` | Headless page harness: a fake battery, a fake clock and a mocked exe API |
-| `tools/` | `keys.ps1` (owner's signing keys), `release.ps1` (signed release), `KeyTools.cs` (their crypto) |
-| `docs/` | `BUILD-AND-RELEASE.md` (build and ship), `HOW-TO-RELEASE.md` (owner's recipe) |
+| `tools/` | `keys.ps1` (owner's signing keys), `release.ps1` (signed release, Windows + Mac), `KeyTools.cs` (their crypto), `prepare-video.ps1` |
+| `mac/` | The Mac app: Swift package (`LaptapBatteryLoggerCore` + app), `bundle/` scripts that make the `.app` and zip |
+| `.github/workflows/mac.yml` | Builds, tests and smoke-tests the Mac app on GitHub; attaches the zip to a tag's pre-release |
+| `docs/` | `BUILD-AND-RELEASE.md` (build and ship), `HOW-TO-RELEASE.md` (owner's recipe), `MAC-FIRST-OPEN.md` |
 | `build.ps1` | Version, tests, compile, PE flags, version / test-hook checks, size check |
 
 ## Build

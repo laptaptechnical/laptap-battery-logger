@@ -13,3 +13,7 @@ src/app.manifest
 test/results/
 node_modules/
 dist-*/
+# Mac build output and the generated key file (mac/bundle/gen-keys.sh writes it from src/UpdateKeys.cs)
+mac/.build/
+mac/.swiftpm/
+mac/Sources/LaptapBatteryLoggerCore/UpdateKeys.g.swift

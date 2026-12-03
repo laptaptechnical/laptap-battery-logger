@@ -254,6 +254,13 @@ static class V15Tests
         byte[] flipped = (byte[])m.Clone(); flipped[20] ^= 0x01;
         Ok(!Updater.VerifySig(flipped, sig, Keys(primary, backup)), "flipped manifest byte refused");
         Ok(!Updater.VerifySig(m, "not base64!", Keys(primary)), "garbage signature refused");
+        // release.ps1's check of update-mac.json: KeyTools.Verify with "X:Y" field keys.
+        string xyP = KeyTools.Hex(KeyTools.PublicX(primary)) + ":" + KeyTools.Hex(KeyTools.PublicY(primary));
+        string xyO = KeyTools.Hex(KeyTools.PublicX(other)) + ":" + KeyTools.Hex(KeyTools.PublicY(other));
+        Ok(KeyTools.Verify(m, sig, new string[] { xyO, xyP }), "KeyTools.Verify: field keys accept");
+        Ok(!KeyTools.Verify(m, sig, new string[] { xyO }), "KeyTools.Verify: wrong key refused");
+        Ok(!KeyTools.Verify(flipped, sig, new string[] { xyP }), "KeyTools.Verify: changed bytes refused");
+        Ok(!KeyTools.Verify(m, "not base64!", new string[] { xyP }), "KeyTools.Verify: garbage refused");
         string e; Manifest man = Updater.Parse(m, out e);
         Ok(man != null && man.Release == 2 && man.Tag == "v15.0.1" && man.Size == 181760, "manifest parses");
         Eq(null, Updater.CheckRules(man, 1), "release 2 over own 1: accepted");
