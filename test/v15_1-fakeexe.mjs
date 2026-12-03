@@ -1,5 +1,5 @@
 // test/v15_1-fakeexe.mjs
-// The v15 FakeExe extended to the v15.1.0 contract, reduced scope (plan v15.1 §2, §5 after the Manager's scope cut):
+// Fake exe for the v15.1 page tests (update phases, restart, idle exit).
 // nextStep, app.update phases (no auto restart: ready waits for the next start or an idle-only Restart now), the
 // countdown hold while downloading/verifying capped at 45 s (G2, build audit I2), session.pausedSinceMs, live.*, and the new POSTs.
 // Takeover, in-place restart, the close beacon and the tray are 15.2 (not modelled). Shared by test/v15_1-*.test.mjs. Follows the plan's words; nothing copied from the exe.
@@ -119,6 +119,6 @@ export class FakeExe151 extends FakeExe {
 export const SEL = {
   stage: '#stage', overlay: '#overlay', chip: '#updChip', ver: '#ver',
   cancel: '#cancelBtn', start: '#startBtn', cdWords: '#cdw', cdNum: '#cdn', elapsed: '#elapsed',
-  stop: '#stopBtn', stopYes: '#stopYes', stopNo: '#stopNo', alarmPct: '#alarmPct', newBtn: '#newBtn',
+  stop: '#stopBtn', stopYes: '#confYes', stopNo: '#confNo', alarmPct: '#alarmPct', newBtn: '#newBtn',
   restart: '#restartBtn', hide: '#hideUpd', retry: '#retryUpd', alarmOk: '#aOk',
 };

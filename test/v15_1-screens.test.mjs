@@ -35,6 +35,25 @@ test('nextStep charge, unplugged: big % + "Plug in and charge to 96%"', () => {
     assert.match(s, /The charger is unplugged and the battery is too low to start\./);
   });
 });
+test('Start anyway opens the "Start at 41%?" modal; Cancel keeps Ready, Start posts start-anyway', () => {
+  class Low extends FakeExe151 { checks() { const c = super.checks(); c.startAnyway = true; return c; } }
+  const exe = new Low({ pct: 41, ac: false });
+  const posted = [];
+  const orig = exe.post.bind(exe); exe.post = (p, b) => { posted.push(p); return orig(p, b); };
+  return withExe(exe, {}, async (L) => {
+    await L.step(2000);
+    await L.click('#anyBtn');
+    assert.ok(await L.page.isVisible('#confOv'));
+    assert.equal(await L.page.locator('#confQ').innerText(), 'Start at 41%?');
+    assert.equal(await L.page.locator('#confYes').innerText(), 'Start');
+    await L.page.keyboard.press('Escape');
+    assert.equal(await L.page.isVisible('#confOv'), false, 'Esc = Cancel');
+    assert.ok(!posted.includes('/api/start-anyway'));
+    await L.click('#anyBtn'); await L.click('#confYes'); await L.step(500);
+    assert.equal(await L.page.isVisible('#confOv'), false);
+    assert.ok(posted.includes('/api/start-anyway'), 'Start → POST /api/start-anyway');
+  });
+});
 test('nextStep charge, plugged in: "Charging… wait for 96%" + "<n>% to go"', () => {
   const exe = new FakeExe151({ pct: 82, ac: true });
   return withExe(exe, {}, async (L) => {
@@ -156,7 +175,7 @@ test('Logging: green LOGGING band, elapsed, the 4 tiles, Stop test; no chart, no
     assert.match(s, /LOGGING/); assert.match(s, /elapsed/);
     assert.match(s, /Alarm at 15%\. Plug in soon \(recommended\); logging continues until you stop it\./);
     for (const k of ['Charge', 'Time to alarm', 'Power', 'Health']) assert.match(s, new RegExp(k));
-    assert.match(s, /estimate, gets better over time/); assert.match(s, /avg 9\.9 W/);
+    assert.match(s, /About \d+ h \d+ min\nupdates as it runs/); assert.match(s, /avg 9\.9 W/);
     assert.ok(await vis(L, SEL.stop)); assert.match(await L.text(SEL.stop), /Stop test/);
     assert.equal(await L.page.locator('#chart, .chart svg').count(), 0, 'no chart on the Logging screen (G6)');
     const anims = await L.page.evaluate(() => document.getAnimations().filter(a => !(a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('tr'))).length);
@@ -176,11 +195,11 @@ test('Paused: "PAUSED", frozen clock, "timer stopped · paused 0:02:xx", "Charge
     assert.match(await stage(L), /LOGGING/);
   });
 });
-test('Stop test asks in the page; End test → Done screen', () => {
+test('Stop test asks in a modal; End test → Done screen', () => {
   const exe = new FakeExe151({ pct: 100, ac: true });
   return withExe(exe, {}, async (L) => {
     await toLogging(L, exe);
-    await L.click(SEL.stop); assert.match(await stage(L), /End the test now\?/);
+    await L.click(SEL.stop); assert.equal(await L.page.locator('#confQ').innerText(), 'End the test now?');
     await L.click(SEL.stopNo); assert.equal(exe.S.status, 'running');
     await L.click(SEL.stop); await L.click(SEL.stopYes); await L.step(2000);
     const s = await stage(L);

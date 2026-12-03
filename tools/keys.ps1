@@ -91,7 +91,7 @@ function Write-All($items) {
 }
 function Show-Keys([byte[][]]$keys, [string]$why) {
     Write-Host ''
-    Write-Host "Send these lines to the Manager ($why). They are public keys and safe to share:"
+    Write-Host "Paste these lines into src/UpdateKeys.cs ($why). They are public keys and safe to share:"
     Write-Host ''
     Write-Host ([KeyTools]::CSharpKeys($keys))
 }

@@ -32,7 +32,7 @@ Version: `VERSION` (`version=` and `release=`) is the only place it is written. 
 | `tests/` | `logic.test.js` (node), `HelperTests.cs` + `V15Tests.cs` (C# console tests), `e2e-update.mjs`, shared `fixtures/` |
 | `test/` | Headless page harness: a fake battery, a fake clock and a mocked exe API |
 | `tools/` | `keys.ps1` (owner's signing keys), `release.ps1` (signed release), `KeyTools.cs` (their crypto) |
-| `docs/` | `api-contract.md` (page ↔ exe), `BUILD-AND-RELEASE.md` (build and ship), `HOW-TO-RELEASE.md` (owner's recipe) |
+| `docs/` | `BUILD-AND-RELEASE.md` (build and ship), `HOW-TO-RELEASE.md` (owner's recipe) |
 | `build.ps1` | Version, tests, compile, PE flags, version / test-hook checks, size check |
 
 ## Build

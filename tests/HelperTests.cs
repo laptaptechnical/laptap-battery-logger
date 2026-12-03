@@ -51,7 +51,8 @@ static class HelperTests
             V15Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); }, exe);
             V151Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             V16Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
-            V161Tests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
+            WindowTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
+            PowerDetailTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); }, fx);
             CsvRoundTrip();
             Parsers();
             PeFlags(exe);
@@ -233,7 +234,7 @@ static class HelperTests
 
     static void ReportFill(string indexHtml)
     {
-        Section("report template (api-contract.md slots)");
+        Section("report template (slots)");
         string tpl = Report.Template(indexHtml);
         foreach (string slot in Report.Slots) Ok(tpl.Contains("{{" + slot + "}}"), "template has {{" + slot + "}}");
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(tpl, @"\{\{(\w+)\}\}"))
@@ -265,7 +266,7 @@ static class HelperTests
 
     static void ContractShapes(string indexHtml)
     {
-        Section("GET /api/state shapes (api-contract.md)");
+        Section("GET /api/state shapes");
         Engine en = FakeDone(indexHtml);
         en.Publish();
         Dictionary<string, object> s = Server.Filter(en.Snapshot, 0);
@@ -274,10 +275,10 @@ static class HelperTests
         HasKeys(((Dictionary<string, object>)s["app"])["media"], "app.media", "packaged", "sizeBytes");
         HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct");
         HasKeys(((Dictionary<string, object>)s["app"])["update"], "app.update", "phase", "version", "bytes", "total", "percent", "note");
-        HasKeys(s["live"], "live", "avgW", "etaToAlarmS", "healthPct");
+        HasKeys(s["live"], "live", "avgW", "etaToAlarmS", "etaStable", "healthPct");
         Eq(AppVersion.Version, s["version"], "version");
         HasKeys(s["unit"], "unit", "maker", "model", "serial", "computerName");
-        foreach (object b in (IList)s["batteries"]) HasKeys(b, "batteries[]", "id", "maker", "chemistry", "designMwh", "fullMwh", "fullEndMwh", "cycles", "nowMwh", "rateMw", "state", "voltageMv");
+        foreach (object b in (IList)s["batteries"]) HasKeys(b, "batteries[]", "id", "maker", "chemistry", "designMwh", "fullMwh", "fullEndMwh", "cycles", "nowMwh", "rateMw", "state", "voltageMv", "serial", "pct", "currentMa", "tempC", "status");
         HasKeys(s["now"], "now", "pct", "mwh", "fullMwh", "rateMw", "ac", "charging", "saver");
         HasKeys(s["session"], "session", "id", "status", "startedMs", "alarmPct", "alarmPctMax", "alarm", "alarmAck", "segments", "pausedSinceMs", "pauseReasons", "manualStart", "sleepMs");
         foreach (object g in (IList)((Dictionary<string, object>)s["session"])["segments"]) HasKeys(g, "segments[]", "startMs", "endMs", "startPct", "endPct", "startMwh", "endMwh");

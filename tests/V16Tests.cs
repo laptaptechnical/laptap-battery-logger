@@ -358,7 +358,7 @@ static class V16Tests
         StartTest(en, hw, poll);
         Eq(2, en.S.BatteryMap.Count, "battery map fixed at the start");
         string head = en.CsvHeader();
-        Ok(head.Contains("b1_mwh,b1_rate_mw,b1_state,b1_mv,b2_mwh,b2_rate_mw,b2_state,b2_mv,note"), "dynamic CSV header: " + head);
+        Ok(head.Contains("b1_mwh,b1_rate_mw,b1_state,b1_mv,b1_ma_calc,b1_temp_c,b2_mwh,b2_rate_mw,b2_state,b2_mv,b2_ma_calc,b2_temp_c,note"), "dynamic CSV header: " + head);
         en.Publish();
         Dictionary<string, object> bat0 = D(((List<object>)en.Snapshot["batteries"])[0]);
         Ok(Convert.ToDouble(bat0["nowMwh"]) == 21400 && (string)bat0["state"] == "discharging" && bat0.ContainsKey("rateMw") && bat0.ContainsKey("voltageMv"), "batteries[] nowMwh / rateMw / state / voltageMv");
@@ -390,10 +390,10 @@ static class V16Tests
         Ok(o.Count == 2 && o[1].Pct == 97 && o[1].Mwh == 45800 && o[1].Mv == 11990 && o[0].Note == "Test started", "the old 14-column v14/v15 layout still reads");
         string g = Path.Combine(tmpRoot, "new.csv");
         File.WriteAllText(g, "﻿" + Engine.CsvHeaderFor(new List<string> { "I1", "I2" }) + "\r\n" +
-            "2026-11-27T09:00:00+08:00,0,start,82,38000,75000,9800,wmi,11800,0,0,21400,6200,discharging,11800,16800,3600,discharging,11700,Test started\r\n");
+            "2026-11-27T09:00:00+08:00,0,start,82,38000,75000,9800,wmi,11800,0,0,21400,6200,discharging,11800,525,,16800,3600,discharging,11700,308,30.5,Test started\r\n");
         List<Sample> n = Engine.ReadSamplesCsv(g);
         Ok(n.Count == 1 && n[0].Pct == 82 && n[0].Note == "Test started", "the new layout reads by name");
-        Ok(n[0].Per.Count == 2 && n[0].Per[1].Mwh == 16800 && n[0].Per[1].State == "discharging", "per-battery columns read");
+        Ok(n[0].Per.Count == 2 && n[0].Per[1].Mwh == 16800 && n[0].Per[1].State == "discharging" && n[0].Per[1].TempC == 30.5 && !n[0].Per[0].TempC.HasValue, "per-battery columns read");
         string h = Path.Combine(tmpRoot, "moved.csv");   // columns in another order: still right
         File.WriteAllText(h, "event,time,windows_pct,note\r\nreading,2026-11-27T09:00:00+08:00,77,x\r\n");
         List<Sample> m = Engine.ReadSamplesCsv(h);

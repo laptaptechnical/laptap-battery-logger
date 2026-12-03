@@ -59,8 +59,74 @@ public static class PowerNotify
         StartWindow();
     }
 
+    // ---- power-setting notices (no window, no polling): the active power plan and the display on/off/dimmed ----
+    // PowerSettingRegisterNotification with DEVICE_NOTIFY_CALLBACK (Windows 8+). Each GUID gets its own callback; the
+    // first notice after registering is the current value (the engine treats it as a baseline, not a change).
+    public static readonly Guid ActiveScheme = new Guid("31F9F286-5084-42FE-B720-2B0264993763");
+    public static readonly Guid ConsoleDisplay = new Guid("6FE69556-704A-47A0-8F24-C28D936FDA47");
+    const uint PBT_POWERSETTINGCHANGE = 0x8013;
+
+    [DllImport("powrprof.dll")]
+    static extern uint PowerSettingRegisterNotification(ref Guid settingGuid, int flags, IntPtr recipient, out IntPtr handle);
+    [DllImport("powrprof.dll")]
+    static extern uint PowerSettingUnregisterNotification(IntPtr handle);
+
+    static readonly System.Collections.Generic.List<object> settingRoots = new System.Collections.Generic.List<object>();
+    static readonly System.Collections.Generic.List<IntPtr> settingHandles = new System.Collections.Generic.List<IntPtr>(), settingMem = new System.Collections.Generic.List<IntPtr>();
+
+    // POWERBROADCAST_SETTING: GUID (16) + DataLength (4) + Data. Display data is a DWORD (0 off, 1 on, 2 dimmed);
+    // the active scheme's data is the plan's GUID.
+    public static string SettingValue(Guid g, byte[] data)
+    {
+        if (data == null) return null;
+        if (g == ConsoleDisplay && data.Length >= 4) return BitConverter.ToUInt32(data, 0).ToString();
+        if (g == ActiveScheme && data.Length >= 16) { byte[] b = new byte[16]; Array.Copy(data, b, 16); return new Guid(b).ToString(); }
+        return null;
+    }
+
+    public static void StartSettings(Action<string, string> handler)
+    {
+        Watch(ActiveScheme, "plan", handler);
+        Watch(ConsoleDisplay, "display", handler);
+    }
+
+    static void Watch(Guid g, string kind, Action<string, string> handler)
+    {
+        try
+        {
+            Guid want = g;
+            DeviceNotifyCallbackRoutine cb = delegate(IntPtr ctx, uint type, IntPtr setting)
+            {
+                try
+                {
+                    if (type != PBT_POWERSETTINGCHANGE || setting == IntPtr.Zero) return 0;
+                    byte[] gb = new byte[16]; Marshal.Copy(setting, gb, 0, 16);
+                    if (new Guid(gb) != want) return 0;
+                    int len = Marshal.ReadInt32(setting, 16);
+                    if (len <= 0 || len > 64) return 0;
+                    byte[] data = new byte[len]; Marshal.Copy(IntPtr.Add(setting, 20), data, 0, len);
+                    string v = SettingValue(want, data);
+                    if (v != null) handler(kind, v);
+                }
+                catch { }
+                return 0;
+            };
+            DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS p = new DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS(); p.Callback = cb; p.Context = IntPtr.Zero;
+            IntPtr mem = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS)));
+            Marshal.StructureToPtr(p, mem, false);
+            IntPtr h;
+            if (PowerSettingRegisterNotification(ref g, DEVICE_NOTIFY_CALLBACK, mem, out h) == 0 && h != IntPtr.Zero)
+            { settingRoots.Add(cb); settingHandles.Add(h); settingMem.Add(mem); }
+            else Marshal.FreeHGlobal(mem);
+        }
+        catch { }
+    }
+
     public static void Stop()
     {
+        foreach (IntPtr h in settingHandles) { try { PowerSettingUnregisterNotification(h); } catch { } }
+        foreach (IntPtr m in settingMem) { try { Marshal.FreeHGlobal(m); } catch { } }
+        settingHandles.Clear(); settingMem.Clear(); settingRoots.Clear();
         try { if (handle != IntPtr.Zero) UnregisterSuspendResumeNotification(handle); } catch { }
         handle = IntPtr.Zero;
         try { if (paramsMem != IntPtr.Zero) Marshal.FreeHGlobal(paramsMem); } catch { }

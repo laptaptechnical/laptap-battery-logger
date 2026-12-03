@@ -1,5 +1,5 @@
 // src/Window.cs
-// v16.1: the exe's own window. WinForms + Microsoft's WebView2 control (the Evergreen runtime Windows already has; not
+// the exe's own window. WinForms + Microsoft's WebView2 control (the Evergreen runtime Windows already has; not
 // Electron, not a bundled Chromium). Its own taskbar button with the Laptap icon, titled "Battery Logger", visible for as
 // long as the app runs. Pattern from the owner's laptap-product-photos launcher (Host.cs).
 // The SDK DLLs (Microsoft.Web.WebView2.*, WebView2Loader; Microsoft, BSD-style licence in vendor\webview2\LICENSE.txt)
@@ -20,11 +20,12 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-// ---------- pure rules (tested in V161Tests; no WebView2 types) ----------
+// ---------- pure rules (tested in WindowTests; no WebView2 types) ----------
 public static class WindowRules
 {
     // X / Alt+F4 asks; Windows shutting down, Task Manager or our own close never asks (and suspend never closes a
     // window at all: sleep / hibernate only pause the test, v16 §4).
+    public static string Title() { return "Laptap Enterprises, Inc. - Battery Logger v" + AppVersion.Version; }   // the window + taskbar text (owner), never the page title
     public static bool AskOnClose(CloseReason r, bool allowClose) { return !allowClose && (r == CloseReason.UserClosing || r == CloseReason.None); }   // None = a plain WM_CLOSE (another tool)
 
     public static string QuitQuestion(bool testRunning)
@@ -184,7 +185,7 @@ public class AppWindow : Form
     AppWindow(string url)
     {
         this.url = url;
-        Text = "Battery Logger";
+        Text = WindowRules.Title();
         try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
         BackColor = Color.White;
         StartPosition = FormStartPosition.CenterScreen;

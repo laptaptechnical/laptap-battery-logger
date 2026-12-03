@@ -14,7 +14,7 @@ using System.Xml;
 
 public class BatteryInfo
 {
-    public string Id, Manufacturer, Chemistry;
+    public string Id, Manufacturer, Chemistry, Serial;   // Serial: powercfg SerialNumber, exactly as Windows reports it
     public double? DesignMwh, FullMwh, Cycles;
     public bool Relative;
 }
@@ -28,6 +28,7 @@ public class StaticInfo
     public string PowerPlan = "n/a", Windows = "";
     public bool Saver;
     public int CriticalPct = 5;
+    public int? LowPct;   // the plan's "low battery" level (powercfg BATLEVELLOW, DC); null = not read
 
     public double? TotalFull()
     {
@@ -47,7 +48,7 @@ public class StaticInfo
 public class BatLive
 {
     public string Id, State = "idle";   // charging | discharging | idle
-    public double? Mwh, RateMw, Mv;
+    public double? Mwh, RateMw, Mv, TempC;   // TempC: root\wmi BatteryTemperature when Windows has it, else null
 }
 
 public class Sample
@@ -86,6 +87,7 @@ public static class Battery
             b.Id = Text(n, pfx + "Id", ns);
             b.Manufacturer = Text(n, pfx + "Manufacturer", ns);
             b.Chemistry = Text(n, pfx + "Chemistry", ns);
+            b.Serial = Text(n, pfx + "SerialNumber", ns);
             b.DesignMwh = NumOrNull(Text(n, pfx + "DesignCapacity", ns));
             b.FullMwh = NumOrNull(Text(n, pfx + "FullChargeCapacity", ns));
             double? cyc = NumOrNull(Text(n, pfx + "CycleCount", ns));
@@ -195,6 +197,7 @@ public static class Battery
         si.Brightness = ReadBrightness();
         si.PowerPlan = ReadPlan();
         si.CriticalPct = ReadCriticalPct();
+        si.LowPct = ParseDcIndex(RunHidden(Powercfg(), "/q SCHEME_CURRENT SUB_BATTERY BATLEVELLOW", 5000));
         si.Windows = WindowsVersion();
         Native.SYSTEM_POWER_STATUS ps;
         if (Native.GetSystemPowerStatus(out ps)) si.Saver = (ps.SystemStatusFlag & 1) == 1;
@@ -219,7 +222,7 @@ public static class Battery
             BatteryInfo r = byIndex ? report[i] : null;
             if (r != null)
             {
-                b.Manufacturer = r.Manufacturer; b.Chemistry = r.Chemistry; b.DesignMwh = r.DesignMwh; b.Cycles = r.Cycles;
+                b.Manufacturer = r.Manufacturer; b.Chemistry = r.Chemistry; b.Serial = r.Serial; b.DesignMwh = r.DesignMwh; b.Cycles = r.Cycles;
                 if (!b.FullMwh.HasValue) b.FullMwh = r.FullMwh;
             }
             double? cy;
@@ -240,6 +243,47 @@ public static class Battery
         b.RateMw = r.HasValue && r.Value > 0 && r.Value <= 300000 ? r : null;
         b.Mv = mv.HasValue && mv.Value > 0 ? mv : null;
         return b;
+    }
+
+    // Current from Windows' own rate and voltage: mW / mV = A. BatteryStatus has no current field, so it is always
+    // calculated (the page and report say so). Null when either is missing.
+    public static double? CurrentMa(double? rateMw, double? mv)
+    {
+        if (!rateMw.HasValue || !mv.HasValue || mv.Value <= 0) return null;
+        return Math.Round(rateMw.Value / mv.Value * 1000);
+    }
+
+    // BatteryTemperature.Temperature is tenths of a kelvin. 0, missing or outside -20..90 °C = not reported.
+    public static double? TempC(double? raw)
+    {
+        if (!raw.HasValue || raw.Value <= 0) return null;
+        double c = Math.Round(raw.Value - 2731.5, MidpointRounding.AwayFromZero) / 10;   // tenths, so .x5 never wobbles
+        return c >= -20 && c <= 90 ? c : (double?)null;
+    }
+
+    // charging | discharging | full | idle. "full" only on AC, not charging, and at 95%+ of its own full charge.
+    public static string Status(string state, bool ac, double? pct)
+    {
+        if (state == "charging" || state == "discharging") return state;
+        return ac && pct.HasValue && pct.Value >= 95 ? "full" : "idle";
+    }
+
+    // Most laptops don't publish BatteryTemperature: the first empty or failed read stops asking (no repeated WMI cost).
+    static bool tempGone;
+    static ManagementObjectSearcher tempSearcher;
+    static Dictionary<string, double?> ReadTemps()
+    {
+        Dictionary<string, double?> d = new Dictionary<string, double?>();
+        if (tempGone) return d;
+        try
+        {
+            if (tempSearcher == null) tempSearcher = new ManagementObjectSearcher(new ManagementScope(@"root\wmi"), new ObjectQuery("SELECT InstanceName, Temperature FROM BatteryTemperature"));
+            using (ManagementObjectCollection c = tempSearcher.Get())
+                foreach (ManagementObject o in c) using (o) { double? t = TempC(NumOrNull(Str(o["Temperature"]))); if (t.HasValue) d[Str(o["InstanceName"])] = t; }
+        }
+        catch { }
+        if (d.Count == 0) tempGone = true;
+        return d;
     }
 
     // Re-read only full capacity (M7: the gauge may re-learn during a run).
@@ -282,6 +326,14 @@ public static class Battery
         int v = Convert.ToInt32(m.Groups[1].Value, 16);
         return v >= 0 && v <= 100 ? v : 5;
     }
+    public static int? ParseDcIndex(string s)
+    {
+        Match m = DcIndex.Match(s ?? "");
+        if (!m.Success) return null;
+        int v = Convert.ToInt32(m.Groups[1].Value, 16);
+        return v >= 0 && v <= 100 ? v : (int?)null;
+    }
+    public static string ReadPlanName() { return ReadPlan(); }   // run once per plan change, never polled
     static int ReadCriticalPct() { return ParseCritical(RunHidden(Powercfg(), "/q SCHEME_CURRENT SUB_BATTERY BATLEVELCRIT", 5000)); }
 
     public static string WindowsVersion()
@@ -359,6 +411,8 @@ public static class Battery
         }
         catch { }
         s.B = per.ToArray();
+        Dictionary<string, double?> temps = ReadTemps();
+        foreach (BatLive b in s.Per) { double? t; if (temps.TryGetValue(b.Id, out t)) b.TempC = t; }
         s.Per.Sort(delegate(BatLive a, BatLive b) { return string.CompareOrdinal(a.Id, b.Id); });
         s.Charging = charging;
         double? m = anyMwh ? total : (double?)null, rt = anyRate ? rate : (double?)null, p = s.Pct;

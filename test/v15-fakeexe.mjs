@@ -1,5 +1,5 @@
 // test/v15-fakeexe.mjs
-// A mocked Laptap Battery Logger.exe that speaks the v15 contract (plan §3 + §4, on top of docs/api-contract.md).
+// A mocked Laptap Battery Logger.exe that speaks the v15 contract (start flow + update states, on top of the /api/state shapes).
 // It owns the start flow like Session.cs: checks, armed, the 3 s countdown (only while a page polled in the last 3 s),
 // the unplug latch (E6), Logging / Paused / Done. Tests drive its clock (`at`) in step with the page's fake clock.
 // Shared by test/v15-*.test.mjs. Nothing here is copied from the exe; it follows the plan's words.
@@ -161,7 +161,7 @@ export async function withExe(exe, opts, fn) {
 // v15.1 ids: "band" now reads the whole window (stage + overlay: the countdown is a popup since v15.1).
 export const SEL = {
   band: '#app', checks: '.conds', cBat: '#cB', cPct: '#cP', cAc: '#cA', cd: '#cdw', cancel: '#cancelBtn', start: '#startBtn',
-  bigWord: '#bigWord', elapsed: '#elapsed', eta: '#eta', stop: '#stopBtn', stopYes: '#stopYes', stopNo: '#stopNo',
+  bigWord: '#bigWord', elapsed: '#elapsed', eta: '#eta', stop: '#stopBtn', stopYes: '#confYes', stopNo: '#confNo',
   doneSub: '#range', newBtn: '#newBtn', open: '#openBtn', rows: '#rows', rowCount: '#rowCount', jump: '#jumpBtn', scroll: '#scroll',
   ver: '#ver', toast: '#toast', alarm: '#alarm', alarmOk: '#aOk', alarmPct: '#alarmPct',
 };

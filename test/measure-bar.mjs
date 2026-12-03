@@ -23,7 +23,7 @@ for (const [w, h] of [[1024, 600], [1366, 768]]) {
   for (let i = 1; i <= 30; i++) { await L.bat.set({ level: 1 - i / 100 }); await L.run(60_000); }
   shots.push(['logging', await measure()]);
   await L.click('#stopBtn'); shots.push(['stop confirm', await measure()]);
-  await L.click('#stopYes'); await L.run(6000);
+  await L.click('#confYes'); await L.run(6000);
   shots.push(['done', await measure()]);
   for (const [name, m] of shots) {
     const on = m.controls.length > 0 && m.controls.every(c => c.bottom <= m.viewport && c.right <= m.width);

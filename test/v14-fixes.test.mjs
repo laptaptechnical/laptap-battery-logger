@@ -1,6 +1,6 @@
 // test/v14-fixes.test.mjs
 // Build-audit fixes on the page (audit-build.md): I2 (F5 keeps the token) and I3 (failed Desktop saves are shown).
-// Logger mode against a tiny mocked exe in the api-contract.md shapes. Run (from Battery-Logger/):
+// Logger mode against a tiny mocked exe in the /api/state shapes. Run (from Battery-Logger/):
 //   node --test --test-concurrency=1 test/v14-fixes.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';

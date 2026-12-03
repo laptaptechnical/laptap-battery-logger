@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $csc)) { throw 'csc.exe (.NET Framework 4) not 
 function Step($name) { Write-Host ''; Write-Host "== $name" }
 $outDir = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $PSScriptRoot $Out }
 $exe = Join-Path $outDir 'Laptap Battery Logger.exe'
-# v16.1: the exe's own window = WinForms + Microsoft's WebView2 SDK (vendor\webview2, BSD-style license, 1.0.4129.50).
+# the exe's own window = WinForms + Microsoft's WebView2 SDK (vendor\webview2, BSD-style license, 1.0.4129.50).
 # Referenced at compile time; embedded as resources and extracted to %LOCALAPPDATA% at the first window (Window.cs).
 $wv2 = Join-Path $PSScriptRoot 'vendor\webview2'
 $refs = @('/r:System.Management.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll',
@@ -151,7 +151,7 @@ if (-not $SkipTests) {
     $texe = Join-Path $tbin 'HelperTests.exe'
     $targs = @('/nologo', '/target:exe', '/platform:anycpu', '/main:HelperTests', '/define:TESTHOOKS') + $refs +
              @('/resource:src\web\index.html,index.html', '/resource:src\web\logic.js,logic.js', "/resource:$logo,brand/logo.svg", "/resource:$icon,brand/favicon.ico", "/out:$texe") + $src +
-             @('tools\KeyTools.cs', 'tests\V15Tests.cs', 'tests\V151Tests.cs', 'tests\V16Tests.cs', 'tests\V161Tests.cs', 'tests\HelperTests.cs')
+             @('tools\KeyTools.cs', 'tests\V15Tests.cs', 'tests\V151Tests.cs', 'tests\V16Tests.cs', 'tests\WindowTests.cs', 'tests\PowerDetailTests.cs', 'tests\HelperTests.cs')
     & $csc @targs
     if ($LASTEXITCODE -ne 0) { throw 'compile failed (tests)' }
     & $texe (Join-Path $PSScriptRoot 'tests\fixtures') $exe (Join-Path $PSScriptRoot 'src\web\index.html')

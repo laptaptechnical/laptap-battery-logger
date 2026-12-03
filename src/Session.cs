@@ -57,6 +57,7 @@ public class SessionData
     public List<string> BatteriesSeen = new List<string>();  // §5: the batteries present at the last full sample
     public string VideoSource;                                // §6: "packaged" | a file name | null
     public long VideoVisibleMs;                               // §6: on-screen ms reported by the page
+    public bool LowLogged, CriticalLogged;                    // the plan's low / critical battery levels, logged once each
 
     public double CountedNow(long now)
     {
@@ -181,6 +182,7 @@ public class Hardware
     public virtual StaticInfo ReadStatic(bool fullReport) { return Battery.ReadStatic(fullReport); }
     public virtual Dictionary<string, double?> ReadFullByInstance() { return Battery.ReadFullByInstance(); }
     public virtual double? ReadBrightness() { return Battery.ReadBrightness(); }
+    public virtual string ReadPlanName() { return Battery.ReadPlanName(); }
     public virtual List<PowerEvent> Events(long fromMs, long toMs) { return PowerEvents.Read(fromMs, toMs); }
     public virtual void KeepAwake(bool on)
     {
@@ -204,7 +206,7 @@ public class Engine
     public int AlarmPct = 15;
     public int QaAlarmPct = 0;
     public bool QaNoWindow;
-    // ---- v16.1: the exe's own window (Window.cs) ----
+    // ---- the exe's own window (Window.cs) ----
     public volatile bool WindowOwned;        // own window up: it is the app's lifetime (no quiet exit; X asks to quit)
     public volatile bool QuitRequested;      // Quit chosen in the window's box: Program runs the staged quit
     public volatile string QuitStep;         // "Stopping the test…" | "Saving the report to the Desktop…" | "Closing…" (app.quitting)
@@ -250,6 +252,7 @@ public class Engine
     long rev;
     bool? lastAc;
     bool lastSaver;
+    string lastPlanGuid, lastDisplay;   // power-setting baselines: the first notice is the current state, not a change
     long lastFullMs, lastTickMs;
     public long LastHeartbeatMs, LaunchMs;
     bool keepAwake, reopened;
@@ -302,6 +305,7 @@ public class Engine
             changed = true;
         }
         lastSaver = saver;
+        if (Active && !S.Asleep && !ac && pct.HasValue) changed |= Thresholds(pct.Value);
 
         if (Active && !S.Asleep)
         {
@@ -313,6 +317,50 @@ public class Engine
         changed |= StartFlow(now, ac, pct, present);
         AlarmFallback(now);
         if (changed) Publish();
+    }
+
+    // The plan's own low / critical battery levels, crossed while on battery: logged once each per test.
+    bool Thresholds(double pct)
+    {
+        StaticInfo si = S.StartInfo ?? Info;
+        if (si == null) return false;
+        if (!S.CriticalLogged && pct <= si.CriticalPct)
+        {
+            S.CriticalLogged = true; S.LowLogged = true;
+            string t = "Battery critical (" + si.CriticalPct + "% level)";
+            AddEvent("critical_battery", t, "ev", FullSample(null), t, null, null);
+            return true;
+        }
+        if (!S.LowLogged && si.LowPct.HasValue && pct <= si.LowPct.Value)
+        {
+            S.LowLogged = true;
+            string t = "Battery low (" + si.LowPct.Value + "% level)";
+            AddEvent("low_battery", t, "ev", FullSample(null), t, null, null);
+            return true;
+        }
+        return false;
+    }
+
+    // Power plan and display changes from the power-setting notices (Power.cs). Only while a test runs.
+    public void OnPowerSetting(string kind, string value)
+    {
+        if (kind == "plan")
+        {
+            bool first = lastPlanGuid == null, same = value == lastPlanGuid; lastPlanGuid = value;
+            if (first || same || !Active) return;
+            string name = Hw.ReadPlanName();
+            string t = "Power plan: " + (string.IsNullOrEmpty(name) || name == "n/a" ? "changed" : name);
+            AddEvent("plan", t, "ev", null, t, null, null);
+            Publish();
+        }
+        else if (kind == "display")
+        {
+            if (value == "2") return;   // dimmed: not an on/off change
+            bool first = lastDisplay == null, same = value == lastDisplay; lastDisplay = value;
+            if (first || same || !Active) return;
+            AddEvent(value == "0" ? "display_off" : "display_on", value == "0" ? "Display off" : "Display on", "ev", null);
+            Publish();
+        }
     }
 
     // Ready = no session showing. Done = a finished (or recovered) test is showing until New test.
@@ -383,7 +431,7 @@ public class Engine
         if (S != null && S.Alarm && !S.AlarmAck && S.EndMs.HasValue && now - S.EndMs.Value < 31 * 60000L) return false;
         // v15.1 §3: the window closed → exit soon. 15 s after the last contact if the page was visible, 90 s if it was
         // hidden (a minimised window keeps its logger). No page yet: the start-up grace (3 min) as before.
-        if (WindowOwned) return false;   // v16.1: the own window is the lifetime; only Quit (or Restart now) ends it
+        if (WindowOwned) return false;   // the own window is the lifetime; only Quit (or Restart now) ends it
         long contact = LastContactMs();
         if (contact <= 0) return now - LaunchMs > 180000;
         return now - contact > (lastVisible ? VisibleQuietMs : HiddenQuietMs);
@@ -424,11 +472,23 @@ public class Engine
     public Dictionary<string, object> LiveDict()
     {
         Dictionary<string, object> d = new Dictionary<string, object>();
-        d["avgW"] = null; d["etaToAlarmS"] = null; d["healthPct"] = null;
+        d["avgW"] = null; d["etaToAlarmS"] = null; d["etaStable"] = false; d["healthPct"] = null;
         if (S == null) return d;
         StaticInfo si = S.StartInfo ?? Info;
         List<Sample> counted = new List<Sample>();
         foreach (Sample x in Samples) if (!x.Ac && x.Pct.HasValue) counted.Add(x);
+        if (S.Status == "running")
+        {
+            double?[] eta = Rules.EtaSmart(counted, S.AlarmPct);
+            if (eta == null && counted.Count >= 5)
+            {
+                List<double[]> p5 = new List<double[]>();
+                foreach (Sample x in counted) p5.Add(new double[] { x.ElapsedS, x.Pct.Value });
+                double? old = Rules.EtaToAlarm(p5, S.AlarmPct);   // no mWh (relative battery): the % fit
+                if (old.HasValue) eta = new double?[] { old, 1 };
+            }
+            if (eta != null) { d["etaToAlarmS"] = eta[0]; d["etaStable"] = eta[1] == 1; }
+        }
         if (counted.Count < 5) return d;
         List<Seg> segs = new List<Seg>(S.Segments);
         if (S.OpenSeg != null && Latest != null && Latest.Ms >= S.OpenSeg.StartMs)
@@ -438,9 +498,6 @@ public class Engine
         }
         double? w = Rules.AvgW(segs);
         d["avgW"] = w.HasValue ? (object)Math.Round(w.Value, 2) : null;
-        List<double[]> pts = new List<double[]>();
-        foreach (Sample x in counted) pts.Add(new double[] { x.ElapsedS, x.Pct.Value });
-        d["etaToAlarmS"] = S.Status == "running" ? Rules.EtaToAlarm(pts, S.AlarmPct) : null;
         d["healthPct"] = si == null ? null : Rules.Health(si.TotalFull(), si.TotalDesign())[0];   // raw, like result.healthPct
         return d;
     }
@@ -528,7 +585,7 @@ public class Engine
         return s;
     }
 
-    // api-contract.md: samples[] row
+    // samples[] row
     public static Dictionary<string, object> SampleDict(Sample s)
     {
         Dictionary<string, object> d = new Dictionary<string, object>();
@@ -547,7 +604,7 @@ public class Engine
     {
         StringBuilder h = new StringBuilder("time,elapsed_s,event,windows_pct,remaining_mwh,full_mwh,rate_mw,rate_src,voltage_mv,ac,saver");
         int n = map == null ? 0 : Math.Min(MaxCsvBatteries, map.Count);
-        for (int i = 1; i <= n; i++) h.Append(",b" + i + "_mwh,b" + i + "_rate_mw,b" + i + "_state,b" + i + "_mv");
+        for (int i = 1; i <= n; i++) h.Append(",b" + i + "_mwh,b" + i + "_rate_mw,b" + i + "_state,b" + i + "_mv,b" + i + "_ma_calc,b" + i + "_temp_c");
         h.Append(",note");
         return h.ToString();
     }
@@ -561,8 +618,8 @@ public class Engine
         {
             BatLive b = null;
             if (s.Per != null) foreach (BatLive x in s.Per) if (x.Id == map[i]) { b = x; break; }
-            if (b == null) { c.Add(null); c.Add(null); c.Add(null); c.Add(null); }   // removed (or an event row): empty
-            else { c.Add(b.Mwh); c.Add(b.RateMw); c.Add(b.State); c.Add(b.Mv.HasValue ? (object)Math.Round(b.Mv.Value) : null); }
+            if (b == null) { c.Add(null); c.Add(null); c.Add(null); c.Add(null); c.Add(null); c.Add(null); }   // removed (or an event row): empty
+            else { c.Add(b.Mwh); c.Add(b.RateMw); c.Add(b.State); c.Add(b.Mv.HasValue ? (object)Math.Round(b.Mv.Value) : null); c.Add(Battery.CurrentMa(b.RateMw, b.Mv)); c.Add(b.TempC); }
         }
         c.Add(s.Note);
         return Rules.CsvRow(c.ToArray());
@@ -622,7 +679,7 @@ public class Engine
         SaveSession();
     }
 
-    // api-contract.md: events[] row
+    // events[] row
     public static Dictionary<string, object> EventDict(EventRow e)
     {
         Dictionary<string, object> d = new Dictionary<string, object>();
@@ -678,7 +735,7 @@ public class Engine
                 Sample s = FullSample("charger_out");
                 ResumeLogging(s, "charger_out", "Unplugged · resumed");
             }
-            else SaveSession();   // a manual pause or a sleep still holds it (a wake or unplug never lifts a manual pause)
+            else AddEvent("ac_out", "Charger unplugged · still paused", "ev", FullSample(null));   // a manual pause or a sleep still holds it (a wake or unplug never lifts a manual pause)
         }
         else
         {
@@ -689,7 +746,7 @@ public class Engine
                 if (S.Status != "running") return;   // the sample itself may have ended the test
                 PauseLogging(s, "charger_in", "Charger plugged in · paused");
             }
-            else SaveSession();
+            else AddEvent("ac_in", "Charger plugged in", "ev", FullSample(null));
         }
     }
 
@@ -839,7 +896,7 @@ public class Engine
         r["ok"] = true;
         switch (name)
         {
-            case "quit":        // v16.1: X / Alt+F4 → "Quit Battery Logger?" → Quit. Program stops the test, saves, exits.
+            case "quit":        // X / Alt+F4 → "Quit Battery Logger?" → Quit. Program stops the test, saves, exits.
                 QuitRequested = true;
                 if (QuitStep == null) QuitStep = Active ? "Stopping the test…" : "Closing…";
                 break;
@@ -905,6 +962,12 @@ public class Engine
                     long ms = Hw.Now(); object v;
                     if (body != null && body.TryGetValue("ms", out v) && v != null) ms = Convert.ToInt64(v, CultureInfo.InvariantCulture);
                     OnSuspend(ms);
+                    break;
+                }
+            case "power-setting":  // internal, from Power.cs: {kind: plan | display, value}
+                {
+                    object k, v;
+                    if (body != null && body.TryGetValue("kind", out k) && body.TryGetValue("value", out v)) OnPowerSetting(Convert.ToString(k), Convert.ToString(v));
                     break;
                 }
             case "resume-power":
@@ -1213,6 +1276,7 @@ public class Engine
                 if (st.Length == 0 && col(c, "b" + n + "_mwh").Length == 0) continue;
                 BatLive b = new BatLive(); b.Id = "b" + n; b.State = st.Length > 0 ? st : "idle";
                 b.Mwh = Battery.NumOrNull(col(c, "b" + n + "_mwh")); b.RateMw = Battery.NumOrNull(col(c, "b" + n + "_rate_mw")); b.Mv = Battery.NumOrNull(col(c, "b" + n + "_mv"));
+                b.TempC = Battery.NumOrNull(col(c, "b" + n + "_temp_c"));
                 s.Per.Add(b);
             }
             if (s.Pct.HasValue || s.Mwh.HasValue) l.Add(s);
@@ -1236,7 +1300,7 @@ public class Engine
         return o;
     }
 
-    // ---------- snapshot for GET /api/state (api-contract.md; immutable, swapped in for the HTTP thread) ----------
+    // ---------- snapshot for GET /api/state (immutable, swapped in for the HTTP thread) ----------
     public int AlarmPctMax { get { return curPct.HasValue ? (int)Math.Floor(Math.Max(0, Math.Min(100, curPct.Value))) : 100; } }
 
     public void Publish()
@@ -1322,6 +1386,12 @@ public class Engine
             if (live != null && live.Per != null) foreach (BatLive p in live.Per) if (p.Id == b.Id) { l = p; break; }
             x["nowMwh"] = l != null ? l.Mwh : null; x["rateMw"] = l != null ? l.RateMw : null;
             x["state"] = l != null ? l.State : null; x["voltageMv"] = l != null && l.Mv.HasValue ? (object)Math.Round(l.Mv.Value) : null;
+            x["serial"] = string.IsNullOrEmpty(b.Serial) ? null : b.Serial;
+            double? bp = l != null && l.Mwh.HasValue && !b.Relative && b.FullMwh.HasValue && b.FullMwh.Value > 0 ? Math.Min(100, Math.Round(l.Mwh.Value / b.FullMwh.Value * 100)) : (double?)null;
+            x["pct"] = bp;
+            x["currentMa"] = l != null ? Battery.CurrentMa(l.RateMw, l.Mv) : null;   // always calculated: rate ÷ voltage
+            x["tempC"] = l != null ? l.TempC : null;
+            x["status"] = l != null ? Battery.Status(l.State, live.Ac, bp) : null;
             bats.Add(x);
         }
         return bats;

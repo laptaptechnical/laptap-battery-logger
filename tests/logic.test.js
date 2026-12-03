@@ -234,7 +234,26 @@ test('v15.2.1 auto restart: only ready + idle; words 3.. → 3.. 2.. → 3.. 2..
   assert.deepEqual([3000, 2500, 2000, 1000, 0].map(L.autoRestartWords), ['3..', '3..', '3.. 2..', '3.. 2.. 1..', '3.. 2.. 1..']);
 });
 
-test('v16.1 quit box question', () => {
+test('quit box question', () => {
   assert.equal(L.quitQuestion(false), 'Quit Battery Logger?');
   assert.equal(L.quitQuestion(true), 'A test is running. Quit and save the report so far?');
+});
+
+test('battery details show only what Windows reported', () => {
+  const d = L.batteryDetail({ status: 'discharging', pct: 62, nowMwh: 31800, voltageMv: 11820, currentMa: 1650, tempC: null,
+    designMwh: 51500, fullMwh: 47000, maker: 'LGC', serial: null }, 0);
+  const m = Object.fromEntries(d.items);
+  assert.equal(d.name, 'Battery 1');
+  assert.equal(m.Charge, '62% · 31.8 Wh');
+  assert.equal(m.Voltage, '11.82 V');
+  assert.equal(m.Current, '1,650 mA (calc.)');
+  assert.equal(m.Temperature, 'n/a');
+  assert.equal(m.Serial, 'n/a');
+  assert.equal(L.batteryDetail({}, 1).items.every(([, v]) => /n\/a/.test(v)), true);
+});
+
+test('time to alarm: first estimate, then "About"', () => {
+  assert.deepEqual(L.etaText(null, false), { v: null, s: '' });
+  assert.equal(L.etaText(5400, false).s, 'first estimate, refining');
+  assert.match(L.etaText(5400, true).v, /^About 1/);
 });

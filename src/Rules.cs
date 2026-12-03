@@ -122,6 +122,39 @@ public static class Rules
         return left < 0 ? 0 : JsRound(left);
     }
 
+    // Time to the alarm from the energy left, fast at first and steadier later: { seconds, stable 1/0 } or null.
+    //  - energy left to the alarm = remaining mWh − the alarm's share of full (or of the mWh/% ratio if full is unknown);
+    //  - drain = mWh dropped ÷ counted time over the last 10 counted minutes, pair by pair. A pair that gained energy
+    //    (charger) or spans a sleep (wall time well past counted time) is skipped, so pauses and sleep never restart it;
+    //  - before 90 s of usable pairs, Windows' own rate seeds a first estimate; stable once 5 counted minutes back it.
+    public static double?[] EtaSmart(IList<Sample> counted, int alarmPct)
+    {
+        if (counted == null || counted.Count == 0) return null;
+        Sample last = counted[counted.Count - 1];
+        if (!last.Mwh.HasValue) return null;
+        double? alarmMwh = null;
+        if (last.FullMwh.HasValue && last.FullMwh.Value > 100) alarmMwh = last.FullMwh.Value * alarmPct / 100.0;
+        else if (last.Pct.HasValue && last.Pct.Value > 0) alarmMwh = last.Mwh.Value * alarmPct / last.Pct.Value;
+        if (!alarmMwh.HasValue) return null;
+        double left = last.Mwh.Value - alarmMwh.Value;
+        if (left <= 0) return new double?[] { 0, 1 };
+        double drop = 0, dt = 0;
+        for (int i = counted.Count - 1; i > 0; i--)
+        {
+            Sample b = counted[i], a = counted[i - 1];
+            if (last.ElapsedS - b.ElapsedS > 600) break;
+            if (!a.Mwh.HasValue || !b.Mwh.HasValue) continue;
+            double de = b.ElapsedS - a.ElapsedS, wall = (b.Ms - a.Ms) / 1000.0;
+            if (de <= 0 || wall > de + 120 || b.Mwh.Value > a.Mwh.Value) continue;
+            drop += a.Mwh.Value - b.Mwh.Value; dt += de;
+        }
+        double rateMw;
+        if (dt >= 90 && drop > 0) rateMw = drop / dt * 3600;
+        else if (last.RateMw.HasValue && last.RateMw.Value > 0) rateMw = last.RateMw.Value;
+        else return null;
+        return new double?[] { JsRound(left / rateMw * 3600), dt >= 300 && drop > 0 ? 1 : 0 };
+    }
+
     public static double Round1(double x) { return Math.Floor(x * 10 + 0.5) / 10; }
 
     // [raw, shown]; relative-capacity batteries (≤ 100) → nulls.

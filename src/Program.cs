@@ -175,7 +175,7 @@ static class Program
             en.OpenWindow = delegate { if (en.WindowOwned) WebHost.BringUp(); else OpenEdgeWindow(url); };
             en.OpenFile = delegate(string f) { ProcessStartInfo p = new ProcessStartInfo(f); p.UseShellExecute = true; Process.Start(p); };
             en.Publish();
-            if (!qaNoWindow) OpenAppWindow(en, server, url);   // v16.1: own window first; Edge if WebView2 can't run here (M11)
+            if (!qaNoWindow) OpenAppWindow(en, server, url);   // own window first; Edge if WebView2 can't run here (M11)
 
             en.Recover();
             // v16 §4 (C1, I6): suspend / resume → a command for the main thread; the callback waits ≤ 1.5 s on a suspend.
@@ -186,6 +186,12 @@ static class Program
                 Command c = new Command(); c.Name = cmd; c.Body = new Dictionary<string, object>(); c.Body["ms"] = Rules.NowMs();
                 try { server.Commands.Add(c); } catch { return; }
                 if (cmd == "suspend") c.Done.Wait(1500);
+            });
+            PowerNotify.StartSettings(delegate(string kind, string value)   // plan change, display on/off: logged in a test
+            {
+                Command c = new Command(); c.Name = "power-setting"; c.Body = new Dictionary<string, object>();
+                c.Body["kind"] = kind; c.Body["value"] = value;
+                try { server.Commands.Add(c); } catch { }
             });
             if (en.S == null || en.S.Status == "done") { StaticInfo si = Battery.ReadStatic(true); if (en.S == null) en.Info = si; else if (en.S.StartInfo == null) en.Info = si; }
             en.Tick();
@@ -244,12 +250,12 @@ static class Program
                 }
                 if (tick.ElapsedMilliseconds >= 950 || en.CountdownDue()) { tick.Restart(); try { en.Tick(); } catch (Exception ex) { LogError("tick", ex); } }   // M1
                 if (en.RequestPublish) { en.RequestPublish = false; en.Publish(); }
-                if (en.QuitRequested) { RunQuit(en); break; }   // v16.1: Quit chosen in the window's box
+                if (en.QuitRequested) { RunQuit(en); break; }   // Quit chosen in the window's box
                 if (en.ShouldExit()) break;
             }
             stopping = true;
             PowerNotify.Stop();
-            WebHost.CloseWindow();   // v16.1: the window goes with the app; nothing stays behind
+            WebHost.CloseWindow();   // the window goes with the app; nothing stays behind
             server.Stop();
             WebHost.KillLeftovers();
             DeleteHelperIfOurs();   // audit I3: never another process's helper.json
@@ -262,7 +268,7 @@ static class Program
 
     static string childNonce;   // set in a run started with --updated
 
-    // v16.1: the exe's own window; if WebView2 can't run here (no runtime, no DLLs, a failed start), today's Edge window.
+    // the exe's own window; if WebView2 can't run here (no runtime, no DLLs, a failed start), today's Edge window.
     static void OpenAppWindow(Engine en, Server srv, string url)
     {
         try
@@ -277,7 +283,7 @@ static class Program
         catch (Exception ex) { LogError("could not open the window", ex); try { OpenEdgeWindow(url); } catch { } }
     }
 
-    // v16.1 Quit: the page shows each step. A running test ends as "Stopped early" and its report + CSV are saved (not opened).
+    // Quit: the page shows each step. A running test ends as "Stopped early" and its report + CSV are saved (not opened).
     static void RunQuit(Engine en)
     {
         en.SuppressReportOpen = true;

@@ -20,10 +20,10 @@ const PAGE = path.join(WEB, 'index.html');
 const MIN = 60_000;
 const T0 = Date.parse('2026-11-26T09:00:00+08:00');
 const ORIGIN = 'http://localhost:47600';
-// Which /api/state shapes the mocked exe sends: 'contract' (api-contract.md = Session.cs since 11:25, default) or 'impl1' (the 11:20 page's older names).
+// Which /api/state shapes the mocked exe sends: 'contract' (= Session.cs since 11:25, default) or 'impl1' (the 11:20 page's older names).
 const SHAPES = process.env.V14_SHAPES || 'contract';
 
-// ---------- mocked exe: one internal model; state() = older Session.cs shapes, stateContract() = api-contract.md ----------
+// ---------- mocked exe: one internal model; state() = older Session.cs shapes, stateContract() = today's /api/state.md ----------
 const LABELS = { start: 'Test started', waiting: 'Waiting for unplug', unplugged: 'Unplugged', charger_in: 'Charger plugged in · paused',
   charger_out: 'Unplugged · resumed', stop: 'Stopped by tech', report: 'Report saved', saver_on: 'Battery saver on' };
 const KINDS = { gap: 'gap', alarm: 'alarm' };
@@ -76,7 +76,7 @@ class FakeExe {
       samples: S ? this.samples.filter(x => x.rev > since) : [], events: S ? this.events.filter(x => x.rev > since) : [],
       result: S && S.status === 'done' ? this.result : null };
   }
-  // api-contract.md shapes (default).
+  // the /api/state shapes (default).
   stateContract(since) {
     const S = this.S, r = this.result, TYPE = { waiting: 'waiting_unplug', report: 'report_saved' };
     const segs = S ? S.segs.map(g => ({ startMs: g.start, endMs: g.end, startPct: null, endPct: null, startMwh: null, endMwh: null })) : [];
@@ -211,16 +211,26 @@ test('bug 3: Stop asks in-page first; "Keep running" keeps the test; export cont
   exe.post('/api/start'); exe.unplug();
   await L.step(5000);
   await L.click('#stopBtn');
-  assert.ok(await L.page.isVisible('#stopConfirm'));
-  assert.match(await txt(L, '#stopConfirm'), /End the test now\?/);
-  await L.click('#stopNo');
+  assert.ok(await L.page.isVisible('#confOv'), 'a centred modal, not an inline confirm');
+  assert.equal(await txt(L, '#confQ'), 'End the test now?');
+  assert.equal(await txt(L, '#confYes'), 'End test'); assert.equal(await txt(L, '#confNo'), 'Keep running');
+  assert.equal(await L.page.evaluate(() => document.activeElement.id), 'confNo', 'focus starts on the safe answer');
+  await L.page.keyboard.press('Tab'); await L.page.keyboard.press('Tab');
+  assert.ok(['confYes', 'confNo'].includes(await L.page.evaluate(() => document.activeElement.id)), 'Tab stays inside the modal');
+  await L.page.keyboard.press('Escape');
+  assert.equal(await L.page.isVisible('#confOv'), false, 'Esc = Keep running');
+  await L.click('#stopBtn');
+  await L.page.mouse.click(5, 300);   // the dimmed backdrop
+  assert.equal(await L.page.isVisible('#confOv'), false, 'backdrop = Keep running');
+  await L.click('#stopBtn');
+  await L.click('#confNo');
   await L.step(5000);
   assert.equal(L.dialogs.length, 0, 'no browser dialog');
   assert.ok(await L.page.isEnabled('#stopBtn'), 'test still running');
   const names = (await L.page.locator('button').allInnerTexts()).join('|');
   assert.doesNotMatch(names, /Clear|Restart/);
   assert.match(names, /Pause/);
-  assert.equal(await L.page.title(), 'Laptap Enterprises, Inc. - Battery Logger v15.0.0 --stable');
+  assert.equal(await L.page.title(), 'Laptap Enterprises, Inc. - Battery Logger v15.0.0');
   await L.click('#runExport summary');
   assert.ok(await L.page.isVisible('#runCsv'));
   assert.ok(await L.page.isVisible('#runPdf'));
@@ -276,7 +286,7 @@ test('bug 4 (logger): Done names the Desktop files; Open report asks the exe; Sa
   const exe = new FakeExe();
   return withExe(exe, {}, async (L) => {
     exe.post('/api/start'); exe.unplug(); await L.step(5000);
-    await L.click('#stopBtn'); await L.click('#stopYes'); await L.run(200);
+    await L.click('#stopBtn'); await L.click('#confYes'); await L.run(200);
     assert.equal(await txt(L, '#savedT'), 'Report saved to the Desktop');
     assert.match(await txt(L, '#savedF'), /\.html · \.csv$/);
     assert.ok(!(await L.page.isVisible('#csvBtn')), 'no Save CSV when the report and CSV were saved');
@@ -286,7 +296,7 @@ test('bug 4 (logger): Done names the Desktop files; Open report asks the exe; Sa
 });
 test('bug 4 (browser-only): Stop downloads the report + CSV built from the embedded template', () => withPage({ level: 1 }, async (L) => {
   await L.run(4500); await L.run(15 * MIN);
-  await L.click('#stopBtn'); await L.click('#stopYes'); await L.run(500);
+  await L.click('#stopBtn'); await L.click('#confYes'); await L.run(500);
   await waitFor(() => L.downloads.length >= 2 && L.downloads.every(d => d.text != null));
   const names = L.downloads.map(d => d.name).join('|');
   assert.match(names, /Battery UNKNOWN 2026-11-26 09\d\d\.html/);
@@ -367,7 +377,7 @@ test('bug 9: Stop ends the test and shows the Result card with the Desktop paths
   const exe = new FakeExe();
   return withExe(exe, {}, async (L) => {
     exe.post('/api/start'); exe.unplug(); await L.step(10 * MIN); exe.drain(90);
-    await L.click('#stopBtn'); await L.click('#stopYes'); await L.run(200);
+    await L.click('#stopBtn'); await L.click('#confYes'); await L.run(200);
     assert.match(await txt(L, '#range'), /^100% → 90% · Stopped early$/);
     assert.equal(await txt(L, '#savedT'), 'Report saved to the Desktop');
     assert.match(await txt(L, '#runtime'), /^(\d+ h )?\d+ min$/);
@@ -381,7 +391,7 @@ test('bug 10: rows are separate table rows; New test starts a clean table', () =
   return withExe(exe, {}, async (L) => {
     exe.post('/api/start'); exe.unplug(); await L.step(6000);
     assert.ok(await L.page.locator('#rows tr').count() >= 2);   // v15 (M1): an event and its own reading are one row
-    await L.click('#stopBtn'); await L.click('#stopYes'); await L.run(200);
+    await L.click('#stopBtn'); await L.click('#confYes'); await L.run(200);
     await L.click('#newBtn');
     assert.equal(await L.page.locator('#rows tr').count(), 0);
     assert.ok(!(await L.page.isVisible('#sDone')), 'the Done screen is gone');
@@ -437,7 +447,7 @@ test('bug 15: CSV times are ISO 8601 +08:00 whatever the locale; table is 24 h',
   const firstTime = {};
   for (const locale of ['en-US', 'de-DE']) await withPage({ locale, level: 1 }, async (L) => {
     await L.run(4500); await L.run(2 * MIN);
-    await L.click('#stopBtn'); await L.click('#stopYes'); await L.run(300);   // v15: Save CSV lives in the Done band
+    await L.click('#stopBtn'); await L.click('#confYes'); await L.run(300);   // v15: Save CSV lives in the Done band
     await waitFor(() => L.downloads.some(d => d.name.endsWith('.csv') && d.text != null));
     const csv = L.downloads.find(d => d.name.endsWith('.csv')).text;
     firstTime[locale] = csv.split('\r\n')[1].split(',')[0];
@@ -540,8 +550,8 @@ test('plugged in → "Unplug the charger to start"; unplugged → LOGGING "Measu
     assert.equal(await txt(L, '#bigWord'), 'LOGGING');
     for (let i = 1; i <= 6; i++) { exe.at += MIN; exe.drain(100 - i); }
     await L.step(5000);
-    assert.match(await txt(L, '#eta'), /^(\d+ h )?\d+ min$/);
-    assert.equal(await txt(L, '#etaSub'), 'estimate, gets better over time');
+    assert.match(await txt(L, '#eta'), /^About (\d+ h )?\d+ min$/);
+    assert.equal(await txt(L, '#etaSub'), 'updates as it runs');
     errs(L);
   });
 });

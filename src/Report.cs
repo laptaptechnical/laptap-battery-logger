@@ -24,7 +24,7 @@ public static class Report
         return indexHtml.Substring(a + open.Length, b - a - open.Length).Trim();
     }
 
-    // api-contract.md: result {…}. Numbers raw; reason / startEnd / saver are the exe's formatted texts.
+    // result {…}. Numbers raw; reason / startEnd / saver are the exe's formatted texts.
     public static Dictionary<string, object> Summary(Engine en)
     {
         SessionData S = en.S;
@@ -127,7 +127,7 @@ public static class Report
         return "off";
     }
 
-    // The report template slots (api-contract.md "Report template").
+    // The report template slots.
     public static readonly string[] Slots = { "unitModel", "unitSerial", "computerName", "date", "startTime", "endTime", "reason", "startEnd",
         "runtime", "estFull", "estFullEnergy", "avgW", "minW", "maxW", "healthPct", "batteryRowsHtml", "gapsPauses", "saver", "brightness",
         "plan", "windows", "alarmNote", "chartSvgHtml", "eventRowsHtml", "eventsMore", "version",
@@ -167,10 +167,17 @@ public static class Report
             if (S.EndFull != null && b.Id != null && S.EndFull.TryGetValue(b.Id, out ebi)) e = ebi;   // v16: by InstanceName
             else if (ends.Count == si.Batteries.Count) e = ends[i];
             if (!b.Relative && e.HasValue && b.FullMwh.HasValue && Math.Abs(e.Value - b.FullMwh.Value) > b.FullMwh.Value * 0.005) fullTxt += " → " + Wh(e);
+            BatLive lv = null;   // the last full reading of this battery (end of the test)
+            if (en.Latest != null && en.Latest.Per != null) foreach (BatLive p in en.Latest.Per) if (p.Id == b.Id) { lv = p; break; }
+            double? ma = lv != null ? Battery.CurrentMa(lv.RateMw, lv.Mv) : null;
+            string endTxt = lv == null ? "n/a" : (lv.Mv.HasValue ? (lv.Mv.Value / 1000).ToString("0.00", Inv) + " V" : "n/a V") + " · "
+                + (ma.HasValue ? Rules.Num(ma.Value) + " mA (calc.)" : "n/a mA") + " · " + (lv.TempC.HasValue ? lv.TempC.Value.ToString("0.0", Inv) + " °C" : "n/a °C");
             bat.Append("<tr><td title=\"").Append(Rules.EscapeHtml(b.Id)).Append("\">Battery ").Append(i + 1).Append("</td><td>").Append(Rules.EscapeHtml(b.Manufacturer))
+               .Append("</td><td>").Append(Rules.EscapeHtml(string.IsNullOrEmpty(b.Serial) ? "n/a" : b.Serial))
                .Append("</td><td>").Append(Rules.EscapeHtml(b.Chemistry)).Append("</td><td class=\"n\">").Append(b.Relative ? "n/a" : Wh(b.DesignMwh))
                .Append("</td><td class=\"n\">").Append(fullTxt).Append("</td><td class=\"n\">").Append(b.Cycles.HasValue ? Rules.Num(b.Cycles.Value) : "n/a")
-               .Append("</td><td class=\"n\">").Append(bh[1].HasValue ? bh[1].Value.ToString("0.0", Inv) + "%" : "n/a").Append("</td></tr>");
+               .Append("</td><td class=\"n\">").Append(bh[1].HasValue ? bh[1].Value.ToString("0.0", Inv) + "%" : "n/a")
+               .Append("</td><td class=\"n\">").Append(Rules.EscapeHtml(endTxt)).Append("</td></tr>");
         }
         d["batteryRowsHtml"] = bat.ToString();
         d["gapsPauses"] = GapsPauses(S);

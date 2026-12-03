@@ -345,6 +345,29 @@
     });
   }
 
+  // One battery's live details, only what Windows reported ("n/a" otherwise; current is rate ÷ voltage, so "calc.").
+  function batteryDetail(b, i) {
+    var na = 'n/a';
+    var wh1 = function (mwh) { return mwh == null ? na : (mwh / 1000).toFixed(1); };
+    var cur = b.currentMa == null ? na : Math.round(b.currentMa).toLocaleString('en-US') + ' mA (calc.)';
+    return { name: 'Battery ' + (i + 1), items: [
+      ['Status', b.status || na],
+      ['Charge', (b.pct == null ? na : b.pct + '%') + ' · ' + (b.nowMwh == null ? na : wh1(b.nowMwh) + ' Wh')],
+      ['Voltage', b.voltageMv == null ? na : (b.voltageMv / 1000).toFixed(2) + ' V'],
+      ['Current', cur],
+      ['Temperature', b.tempC == null ? na : (+b.tempC).toFixed(1) + ' °C'],
+      ['Capacity', 'design ' + wh1(b.designMwh) + ' · full ' + wh1(b.fullMwh) + ' Wh'],
+      ['Maker', b.maker || na],
+      ['Serial', b.serial || na]] };
+  }
+
+  // Time to alarm: the first estimate shows at once; "About" once it has settled.
+  function etaText(sec, stable) {
+    var t = fmtHMin(sec);
+    if (t == null) return { v: null, s: '' };
+    return stable === false ? { v: t, s: 'first estimate, refining' } : { v: 'About ' + t, s: 'updates as it runs' };
+  }
+
   // §6: the packaged / chosen video plays only while LOGGING (paused with any pause, gone at Done).
   function videoShouldPlay(stage) { return stage === 'logging'; }
   function videoFact(v) {
@@ -352,7 +375,7 @@
     return { v: v.source === 'packaged' ? 'Packaged loop' : v.source, s: v.onScreenPct == null ? 'played while logging' : 'on screen ' + v.onScreenPct + '% of the test' };
   }
 
-  // v16.1: the quit box's question.
+  // the quit box's question.
   function quitQuestion(testRunning) { return testRunning ? 'A test is running. Quit and save the report so far?' : 'Quit Battery Logger?'; }
 
   // D7: "Windows hibernated at 4% after 3:12 (counted time)".
@@ -394,7 +417,7 @@
     autoRestart: autoRestart, autoRestartWords: autoRestartWords,
     startAnywayQuestion: startAnywayQuestion, bandView151: bandView151, batteryRows: batteryRows, videoShouldPlay: videoShouldPlay,
     videoFact: videoFact, ranOutLine: ranOutLine, quitQuestion: quitQuestion, heartbeatEvery: heartbeatEvery,
-    fmtHMin: fmtHMin, ACTIVE_UPDATE: ACTIVE_UPDATE
+    fmtHMin: fmtHMin, batteryDetail: batteryDetail, etaText: etaText, ACTIVE_UPDATE: ACTIVE_UPDATE
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LaptapLogic = api;

@@ -1,5 +1,5 @@
-// tests/V161Tests.cs
-// v16.1 C# tests (own window): when X / Alt+F4 asks, the quit question, which leftover processes are ours, the quit
+// tests/WindowTests.cs
+// C# tests for the own window: when X / Alt+F4 asks, the quit question, which leftover processes are ours, the quit
 // command and steps, the own window's lifetime rule, a quit mid-test saving "Stopped early", and sleep / hibernate never
 // quitting (it pauses and resumes). No WebView2 is started here (WindowRules only).
 using System;
@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
 
-static class V161Tests
+static class WindowTests
 {
     static Action<bool, string> Ok;
     static Action<object, object, string> Eq;
@@ -45,7 +45,7 @@ static class V161Tests
 
     static void Rules()
     {
-        Section("v16.1 window rules");
+        Section("own window: window rules");
         Ok(WindowRules.AskOnClose(CloseReason.UserClosing, false), "X / Alt+F4 asks");
         Ok(!WindowRules.AskOnClose(CloseReason.UserClosing, true), "our own close (Quit, Restart now) doesn't ask");
         Ok(WindowRules.AskOnClose(CloseReason.None, false), "a plain WM_CLOSE asks too");
@@ -61,11 +61,12 @@ static class V161Tests
         string a = WindowRules.LoaderArch();
         Ok(a == "x64" || a == "x86" || a == "arm64", "loader arch " + a);
         Ok(Server.IsCommand("quit"), "POST /api/quit");
+        Eq("Laptap Enterprises, Inc. - Battery Logger v" + AppVersion.Version, WindowRules.Title(), "window + taskbar title");
     }
 
     static void Quit()
     {
-        Section("v16.1 quit");
+        Section("own window: quit");
         FakeHw hw = new FakeHw(); long[] poll = { hw.T };
         Engine en = NewEngine(hw, poll); en.Tick();
         en.WindowOwned = true;
@@ -96,7 +97,7 @@ static class V161Tests
 
     static void SleepNeverQuits()
     {
-        Section("v16.1 sleep / hibernate never quits");
+        Section("own window: sleep / hibernate never quits");
         FakeHw hw = new FakeHw(); long[] poll = { hw.T };
         Engine en = NewEngine(hw, poll);
         en.WindowOwned = true;

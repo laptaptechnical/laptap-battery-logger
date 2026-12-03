@@ -336,7 +336,7 @@ static class V151Tests
         Section("v15.1 endpoints");
         ClearSessions();
         foreach (string c in new string[] { "update-restart", "update-retry", "open-report" }) Ok(Server.IsCommand(c), "POST /api/" + c);
-        foreach (string c in new string[] { "newer-waiting", "closing" }) Ok(!Server.IsCommand(c), c + " is not a route (quit came back in v16.1 as the window's Quit)");
+        foreach (string c in new string[] { "newer-waiting", "closing" }) Ok(!Server.IsCommand(c), c + " is not a route (quit is the own window's Quit)");
         FakeHw hw = new FakeHw(); long[] poll = { hw.T };
         Engine en = NewEngine(hw, poll);
         List<string> opened = new List<string>(); en.OpenFile = delegate(string f) { opened.Add(f); };
@@ -373,7 +373,8 @@ static class V151Tests
         while (counted() < 4 && guard++ < 10) { hw.Pct -= 1; hw.Mwh -= 500; Step(en, hw, poll, 60000); }
         Eq(4, counted(), "4 counted samples");
         lv = D(State(en)["live"]);
-        Ok(lv["avgW"] == null && lv["etaToAlarmS"] == null && lv["healthPct"] == null, "live null until 5 samples");
+        Ok(lv["avgW"] == null && lv["healthPct"] == null, "avg W + health null until 5 samples");
+        Ok(lv["etaToAlarmS"] != null && Equals(lv["etaStable"], false), "time to alarm: a first estimate already (not yet stable)");
         for (int i = 0; i < 4; i++) { hw.Pct -= 1; hw.Mwh -= 500; Step(en, hw, poll, 60000); }
         lv = D(State(en)["live"]);
         Ok(lv["avgW"] != null, "avgW after 5+ samples (" + lv["avgW"] + ")");

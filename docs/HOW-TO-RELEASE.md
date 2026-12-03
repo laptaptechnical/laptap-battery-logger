@@ -19,7 +19,7 @@ You need: this PC (it holds your signing key), the repo folder, and GitHub signe
 1. Open PowerShell in the repo folder and paste: `powershell -ExecutionPolicy Bypass -File tools\keys.ps1 new`
 2. Type a passphrase for the **backup** key (at least 12 characters) twice. Write it on paper; keep it in the office safe.
 3. When it asks where to save the backup file, choose the **office-safe USB stick**.
-4. Send the Manager the lines it prints. They are public keys and safe to share; they go into `src/UpdateKeys.cs`.
+4. Paste the lines it prints into `src/UpdateKeys.cs`. They are public keys and safe to share.
 
 Your **primary** key stays on this PC, locked to your Windows user. Nobody else can sign updates.
 
@@ -52,8 +52,8 @@ Your **primary** key stays on this PC, locked to your Windows user. Nobody else 
   on a locked stick, "Clock is wrong" on a laptop with a flat clock battery).
 - **A stick shows a file ending in `.exe.old` and no logger:** right-click it → **Rename** → remove `.old` so it is
   `Laptap Battery Logger.exe` again. (This only happens if a stick was pulled out in the split second of switching.)
-- If an antivirus flags the exe: don't turn the antivirus off. Restore the file from quarantine and tell the Manager
-  which antivirus it was and what it said.
+- If an antivirus flags the exe: don't turn the antivirus off. Restore the file from quarantine and note
+  which antivirus flagged it and what it said.
 - If Smart App Control blocks the exe, don't disable it or ask staff to bypass it. The release executable is currently
   not Authenticode-signed; the signature on `update.json` only verifies the app's self-update metadata. A trusted
   Authenticode code-signing certificate is the long-term way to establish publisher identity, though it cannot
@@ -65,8 +65,8 @@ The logger trusts two keys at a time: your **primary** (this PC) and your **back
 
 | What happened | Run | Then |
 |---|---|---|
-| **Planned change** (primary is fine) | `tools\keys.ps1 rotate` | Send the Manager the printed lines; they go into the next release. Release as usual: it is signed with the current key, and after it the new key takes over by itself. |
-| **Primary lost** (Windows profile reset, PC died, new PC) | `tools\keys.ps1 recover` (pick the backup file, type its passphrase) | Send the Manager the printed lines. The next release is signed with the **backup** (it asks for the passphrase) and carries {backup, new primary}. Later, you may run `tools\keys.ps1 roll-backup` to make a fresh backup for the release after. |
+| **Planned change** (primary is fine) | `tools\keys.ps1 rotate` | Paste the printed lines into `src/UpdateKeys.cs`; they go into the next release. Release as usual: it is signed with the current key, and after it the new key takes over by itself. |
+| **Primary lost** (Windows profile reset, PC died, new PC) | `tools\keys.ps1 recover` (pick the backup file, type its passphrase) | Paste the printed lines into `src/UpdateKeys.cs`. The next release is signed with the **backup** (it asks for the passphrase) and carries {backup, new primary}. Later, you may run `tools\keys.ps1 roll-backup` to make a fresh backup for the release after. |
 | **Primary stolen** | `tools\keys.ps1 stolen` | As "lost", and the next release number jumps by 500 so anything the thief signed is superseded. Also change the GitHub password: a thief needs the GitHub account too to publish anything. |
 | See the current public keys again | `tools\keys.ps1 public` | — |
 
