@@ -289,7 +289,8 @@ public class Server
         return name == "heartbeat" || name == "stop" || name == "ack-alarm" || name == "alarm-pct" || name == "save-csv"
             || name == "arm" || name == "cancel" || name == "new"
             || name == "update-restart" || name == "update-retry" || name == "open-report"   // v15.1
-            || name == "start-anyway" || name == "pause" || name == "resume" || name == "video" || name == "quit";   // v16 (suspend / resume-power are internal)
+            || name == "start-anyway" || name == "pause" || name == "resume" || name == "video" || name == "quit"   // v16 (suspend / resume-power are internal)
+            || name == "diagnostics";   // opens Laptap Diagnostics in its own PowerShell window (fixed command, no input)
     }
 
     static Dictionary<string, object> Err(string m)

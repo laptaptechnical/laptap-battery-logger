@@ -271,7 +271,7 @@ static class HelperTests
         Engine en = FakeDone(indexHtml);
         en.Publish();
         Dictionary<string, object> s = Server.Filter(en.Snapshot, 0);
-        HasKeys(s, "state", "rev", "version", "nowMs", "checks", "armed", "countdownEndsMs", "nextStep", "app", "live", "unit", "batteries", "now", "session", "samples", "events", "result");
+        HasKeys(s, "state", "rev", "version", "boot", "nowMs", "checks", "armed", "countdownEndsMs", "nextStep", "app", "live", "unit", "batteries", "now", "session", "samples", "events", "result");
         HasKeys(s["app"], "app", "version", "release", "updatedFrom", "updateNote", "update", "media", "quitting", "ownWindow");
         HasKeys(((Dictionary<string, object>)s["app"])["media"], "app.media", "packaged", "sizeBytes");
         HasKeys(s["checks"], "checks", "battery", "pct96", "unplugged", "chargeLimitHint", "startAnyway", "alarmPct", "criticalPct", "criticalAction", "criticalLine");
@@ -286,7 +286,7 @@ static class HelperTests
         foreach (object x in (IList)s["samples"]) HasKeys(x, "samples[]", "rev", "ms", "elapsedS", "pct", "mwh", "fullMwh", "rateMw", "rateSrc", "voltageMv", "ac", "saver");
         Ok(((IList)s["events"]).Count == 0, "no events in the fake engine's published list (added directly)");
         EventRow e = new EventRow { Rev = 9, Ms = 1, Type = "gap", Note = "slept", FromMs = 1, ToMs = 2 };
-        HasKeys(Engine.EventDict(e), "events[]", "rev", "ms", "elapsedS", "type", "pct", "mwh", "rateMw", "note", "fromMs", "toMs");
+        HasKeys(Engine.EventDict(e), "events[]", "id", "rev", "ms", "elapsedS", "type", "pct", "mwh", "rateMw", "note", "fromMs", "toMs");
         HasKeys(s["result"], "result", "kind", "reason", "startEnd", "alarmAck", "runtimeS", "startPct", "endPct", "estFullS", "estFullEnergyS",
             "avgW", "minW", "maxW", "healthPct", "fullChangedMwh", "gapCount", "gapS", "pauseCount", "pauseS", "saver", "brightnessStart",
             "brightnessEnd", "plan", "windows", "files", "manualStart", "manualNote", "sleepCount", "sleepS", "video", "videoText", "estFullText");

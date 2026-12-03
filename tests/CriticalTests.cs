@@ -33,6 +33,8 @@ static class CriticalTests
             Suspend();
             Shutdown();
             Recovery();
+            LoggedOnce();
+            Diagnostics();
         }
         finally { Engine.BaseDir = oldBase; Report.QaOutDir = null; try { Directory.Delete(tmp, true); } catch { } }
     }
@@ -174,4 +176,101 @@ static class CriticalTests
         Eq(pre, e2.S.ReportPath, "the pre-saved report is finished in place");
         Ok(!File.ReadAllText(pre).Contains("Still logging"), "and no longer says still logging");
     }
+
+    // The owner's double rows after "Start anyway": the exe logs each event once, with its own id, and the CSV and the
+    // report hold the same events the log shows.
+    static void LoggedOnce()
+    {
+        Section("each event logged once");
+        CritHw hw = new CritHw(); hw.Pct = 76; hw.Ac = false; long[] poll = { hw.T };
+        Engine en = new Engine(); en.Hw = hw; en.QaNoWindow = true; en.LastPollMs = delegate { return poll[0]; };
+        en.IndexHtml = "<template id=\"report\">{{eventRowsHtml}}</template>";
+        en.Info = hw.ReadStatic(true);
+        en.Tick();
+        Eq(true, en.Command("start-anyway", null)["ok"], "start anyway at 76%");
+        Eq(false, en.Command("start-anyway", null)["ok"], "a second press is refused (a test is running)");
+        Eq(1, Count(en, "unplugged"), "Unplugged once"); Eq(1, Count(en, "manual_start"), "Manual start once"); Eq(1, Count(en, "start"), "Test started once");
+        Eq("unplugged,manual_start,start", string.Join(",", en.S.Events.ConvertAll(r => r.Type).ToArray()), "in the order they happened");
+
+        // the rest of a test: charger, saver, pause / resume, sleep / wake, alarm, low / critical levels
+        Step(hw, poll, en, 61000);
+        hw.Ac = true; Step(hw, poll, en, 1000); hw.Ac = false; Step(hw, poll, en, 1000);
+        hw.Saver = true; Step(hw, poll, en, 1000); hw.Saver = false; Step(hw, poll, en, 1000);
+        en.Command("pause", null); Step(hw, poll, en, 1000); en.Command("resume", null); Step(hw, poll, en, 1000);
+        en.OnSuspend(hw.T); en.OnSuspend(hw.T); hw.T += 60000; en.OnResume(hw.T); en.OnResume(hw.T); Step(hw, poll, en, 6000); Step(hw, poll, en, 1000);
+        hw.Pct = 15; Step(hw, poll, en, 61000); hw.Pct = 10; Step(hw, poll, en, 10000); hw.Pct = 5; Step(hw, poll, en, 10000);
+        en.Command("stop", null);
+        foreach (string t in new string[] { "charger_in", "charger_out", "saver_on", "saver_off", "pause", "resume", "sleep", "wake", "alarm", "low_battery", "critical_battery", "stop" })
+            Eq(1, Count(en, t), t + " once");
+
+        HashSet<int> ids = new HashSet<int>(); bool inOrder = true; long lastMs = 0;
+        for (int i = 0; i < en.S.Events.Count; i++)
+        {
+            EventRow r = en.S.Events[i];
+            ids.Add(r.Seq);
+            if (r.Seq != i + 1 || r.Ms < lastMs) inOrder = false;
+            lastMs = r.Ms;
+        }
+        Eq(en.S.Events.Count, ids.Count, "every event has its own id");
+        Ok(inOrder, "ids 1, 2, 3… in time order");
+        Eq(en.S.Events.Count, en.S.EventSeq, "the session's last id = the event count");
+
+        // the CSV has one row per event (event rows carry the event's name), the report one row per event (first 25)
+        string csv = File.ReadAllText(Path.Combine(Path.Combine(en.SessionsDir, en.S.Id), "samples.csv"));
+        int csvEvents = 0;
+        foreach (string line in csv.Split('\n'))
+        {
+            List<string> c = Engine.ParseCsvLine(line.TrimEnd('\r'));
+            if (c.Count > 2 && c[2] != "reading" && c[2] != "event" && c[2] != "gap" && c[2] != "") csvEvents++;
+        }
+        Eq(en.S.Events.Count, csvEvents, "CSV event rows = events");
+        string rep = Report.Html(en);
+        Eq(1, Occurrences(rep, "Manual start at 76% (below 96%)"), "report: Manual start once");
+        Eq(1, Occurrences(rep, ">Test started<"), "report: Test started once");
+        Eq(1, Occurrences(rep, ">Unplugged<"), "report: Unplugged once");
+
+        // ids survive a restart of the logger (recovery reads session.json)
+        Dictionary<string, object> d = Engine.EventDict(en.S.Events[1]);
+        Eq(2, d["id"], "events[].id in /api/state");
+    }
+
+    // "Execute Laptap Diagnostics": POST /api/diagnostics starts the fixed command (the process start is mocked here).
+    static void Diagnostics()
+    {
+        Section("Laptap Diagnostics button");
+        Ok(Server.IsCommand("diagnostics"), "POST /api/diagnostics is a command (token checked like the others)");
+        System.Diagnostics.ProcessStartInfo seen = null;
+        Func<string, System.Diagnostics.ProcessStartInfo, bool> orig = Program.StartProcess;
+        try
+        {
+            Program.StartProcess = delegate(string what, System.Diagnostics.ProcessStartInfo p) { seen = p; return true; };
+            Eq(null, Program.StartDiagnostics(), "started");
+            Ok(seen != null && seen.FileName.EndsWith("powershell.exe", StringComparison.OrdinalIgnoreCase), "Windows PowerShell: " + (seen != null ? seen.FileName : ""));
+            Eq("-NoProfile -ExecutionPolicy Bypass -Command \"irm https://test.laptap.com.ph | iex\"", seen.Arguments, "the fixed command");
+            Ok(seen.UseShellExecute && string.IsNullOrEmpty(seen.Verb), "its own visible window, not elevated (no runas)");
+            Program.StartProcess = delegate(string what, System.Diagnostics.ProcessStartInfo p) { throw new System.ComponentModel.Win32Exception(2); };
+            string err = Program.StartDiagnostics();
+            Ok(err != null && err.StartsWith("Couldn't open Laptap Diagnostics: "), "a failed start says so: " + err);
+        }
+        finally { Program.StartProcess = orig; }
+
+        CritHw hw = new CritHw(); long[] poll = { hw.T };
+        Engine idle = new Engine(); idle.Hw = hw; idle.QaNoWindow = true; idle.Info = hw.ReadStatic(true);
+        int runs = 0; idle.LaunchDiagnostics = delegate { runs++; return null; };
+        Eq(true, idle.Command("diagnostics", null)["ok"], "works with no test");
+        Engine en = Running(hw, poll);
+        en.LaunchDiagnostics = delegate { runs++; return null; };
+        Eq(true, en.Command("diagnostics", null)["ok"], "works during a test");
+        Eq(2, runs, "started once per press");
+        Eq(1, Count(en, "diagnostics"), "logged once");
+        Eq("Laptap Diagnostics opened", en.S.Events[en.S.Events.Count - 1].Label, "event wording");
+        Eq("running", en.S.Status, "the test keeps running");
+        en.LaunchDiagnostics = delegate { return "Couldn't open Laptap Diagnostics: not found"; };
+        Dictionary<string, object> r = en.Command("diagnostics", null);
+        Ok(r["ok"].Equals(false) && (string)r["error"] == "Couldn't open Laptap Diagnostics: not found", "the error goes back to the page");
+        Eq(1, Count(en, "diagnostics"), "a failed start isn't logged as opened");
+        en.Command("stop", null);
+    }
+
+    static int Occurrences(string s, string w) { int n = 0, i = 0; while ((i = s.IndexOf(w, i, StringComparison.Ordinal)) >= 0) { n++; i += w.Length; } return n; }
 }

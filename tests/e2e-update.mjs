@@ -2,12 +2,12 @@
 // GitHub, no real keys, no window (--qa-no-window), its own data folders and mutex names (LAPTAP_BL_TEST_NS), so a real
 // logger on this PC is never touched.
 //   node tests/e2e-update.mjs
-// Setup: a throwaway test key; the 15.4.0 candidate and a dummy 15.4.1 made by release.ps1 (TESTHOOKS, test key);
-// a TESTHOOKS build of tag v15.3.1 (from `git archive`, the working tree is not touched); a local server plays GitHub.
-// A. Release gate, audit C3 (a): v15.3.1 updates to the 15.4.0 candidate through its own start-time TrySwap: the
+// Setup: a throwaway test key; the 15.4.1 candidate and a dummy 15.4.2 made by release.ps1 (TESTHOOKS, test key);
+// a TESTHOOKS build of tag v15.4.0 (from `git archive`, the working tree is not touched); a local server plays GitHub.
+// A. Release gate, audit C3 (a): v15.4.0 updates to the 15.4.1 candidate through its own start-time TrySwap: the
 //    child says "alive", waits for the main mutex, writes "owner" only after its first poll, reports updatedFrom.
-// B. Restart now (v15.1 §2.3): the candidate at Ready with 15.4.1 staged → POST /api/update-restart → it exits →
-//    "--after-exit <pid>" → the v15 TrySwap → the 15.4.1 child says "owner" → updatedFrom 15.4.0.
+// B. Restart now (v15.1 §2.3): the candidate at Ready with 15.4.2 staged → POST /api/update-restart → it exits →
+//    "--after-exit <pid>" → the v15 TrySwap → the 15.4.2 child says "owner" → updatedFrom 15.4.1.
 // C. Window closed (v15.1 §3): visible heartbeats then silence → the idle logger exits within ~20 s; a hidden one
 //    stays past 20 s.
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -65,26 +65,26 @@ try {
   const pub = ps(['-File', 'tools\\keys.ps1', 'test-new', '-Out', keyFile]).trim().split(/\r?\n/).pop();
   ok(/^[0-9a-f]{64}:[0-9a-f]{64}$/.test(pub), 'test key made');
 
-  // the 15.4.0 candidate (this working tree) and a dummy 15.4.1, both signed with the test key
-  const rel0 = path.join(tmp, 'rel-15.4.0'), rel1 = path.join(tmp, 'rel-15.4.1');
-  ps(['-File', 'tools\\release.ps1', '15.4.0', '-Release', '15', '-TestHooks', '-NoGit', '-KeyFile', keyFile, '-OutDir', rel0]);
-  ps(['-File', 'tools\\release.ps1', '15.4.1', '-Release', '16', '-TestHooks', '-NoGit', '-KeyFile', keyFile, '-OutDir', rel1]);
+  // the 15.4.1 candidate (this working tree) and a dummy 15.4.2, both signed with the test key
+  const rel0 = path.join(tmp, 'rel-15.4.1'), rel1 = path.join(tmp, 'rel-15.4.2');
+  ps(['-File', 'tools\\release.ps1', '15.4.1', '-Release', '16', '-TestHooks', '-NoGit', '-KeyFile', keyFile, '-OutDir', rel0]);
+  ps(['-File', 'tools\\release.ps1', '15.4.2', '-Release', '17', '-TestHooks', '-NoGit', '-KeyFile', keyFile, '-OutDir', rel1]);
   ok(['update.json', 'update.json.sig', 'Laptap-Battery-Logger.exe'].every(f => fs.existsSync(path.join(rel0, f)) && fs.existsSync(path.join(rel1, f))), 'release.ps1 made both releases');
   const cand = path.join(rel0, 'Laptap-Battery-Logger.exe'), dummy = path.join(rel1, 'Laptap-Battery-Logger.exe');
 
-  // tag v15.3.1, TESTHOOKS (the code every laptop runs today), built from git archive into a temp folder
-  const old = path.join(tmp, 'v15.3.1-src'); fs.mkdirSync(old);
-  const tar = path.join(tmp, 'v15.3.1.tar');
-  execFileSync('git', ['archive', '--format=tar', '-o', tar, 'v15.3.1'], { cwd: REPO });
-  execFileSync('tar', ['-xf', '../v15.3.1.tar'], { cwd: old });   // relative: Git's tar reads C: as a host
-  ps(['-File', 'build.ps1', '-Out', path.join(tmp, 'v15.3.1-bin'), '-Version', '15.3.1', '-Release', '14', '-TestHooks', '-SkipTests'], old);
-  const v1501 = path.join(tmp, 'v15.3.1-bin', EXE);
-  ok(fs.existsSync(v1501), 'tag v15.3.1 built (TESTHOOKS)');
+  // tag v15.4.0, TESTHOOKS (the code every laptop runs today), built from git archive into a temp folder
+  const old = path.join(tmp, 'v15.4.0-src'); fs.mkdirSync(old);
+  const tar = path.join(tmp, 'v15.4.0.tar');
+  execFileSync('git', ['archive', '--format=tar', '-o', tar, 'v15.4.0'], { cwd: REPO });
+  execFileSync('tar', ['-xf', '../v15.4.0.tar'], { cwd: old });   // relative: Git's tar reads C: as a host
+  ps(['-File', 'build.ps1', '-Out', path.join(tmp, 'v15.4.0-bin'), '-Version', '15.4.0', '-Release', '15', '-TestHooks', '-SkipTests'], old);
+  const v1501 = path.join(tmp, 'v15.4.0-bin', EXE);
+  ok(fs.existsSync(v1501), 'tag v15.4.0 built (TESTHOOKS)');
 
   const hits = [];
   server = http.createServer((req, res) => {
     hits.push(req.url);
-    const tag = serving === rel0 ? 'v15.4.0' : 'v15.4.1';
+    const tag = serving === rel0 ? 'v15.4.1' : 'v15.4.2';
     const map = {
       '/releases/latest/download/update.json': 'update.json',
       '/releases/latest/download/update.json.sig': 'update.json.sig',
@@ -98,20 +98,20 @@ try {
   const base = 'http://127.0.0.1:' + server.address().port;
   const args = ['--qa-no-window', '--qa-out', desk];
 
-  // ================= A. release gate C3 (a): v15.3.1 → 15.4.0 through its own TrySwap =================
+  // ================= A. release gate C3 (a): v15.4.0 → 15.4.1 through its own TrySwap =================
   {
     serving = rel0;
     const ns = newNs(); namespaces.push(ns);
     const env = { ...process.env, LAPTAP_BL_TEST_BASE: base, LAPTAP_BL_TEST_PUBKEYS: pub, LAPTAP_BL_TEST_NS: ns };
     const exe = stick('A', v1501);
     const p1 = spawn(exe, args, { env, windowsHide: true }); procs.push(p1.pid);
-    ok(await waitFor(() => { const h = readHelper(ns); return h && h.pid === p1.pid; }, 15000), 'A: v15.3.1 up');
+    ok(await waitFor(() => { const h = readHelper(ns); return h && h.pid === p1.pid; }, 15000), 'A: v15.4.0 up');
     const staged = await waitFor(() => fs.existsSync(exe + '.update') && fs.existsSync(exe + '.update.json.sig'), 40000);
-    ok(staged && sha(exe + '.update') === sha(cand), 'A: v15.3.1 downloaded and staged the 15.4.0 candidate');
+    ok(staged && sha(exe + '.update') === sha(cand), 'A: v15.4.0 downloaded and staged the 15.4.1 candidate');
     execFileSync('taskkill', ['/PID', String(p1.pid), '/F'], { stdio: 'ignore' });
     await waitFor(() => !alive(p1.pid), 5000);
     try { fs.unlinkSync(path.join(dataOf(ns), 'helper.json')); } catch {}
-    // the next start: v15.3.1's TrySwap → HandOff → the 15.4.0 child (no new flags: --updated <nonce> + QA switches)
+    // the next start: v15.4.0's TrySwap → HandOff → the 15.4.1 child (no new flags: --updated <nonce> + QA switches)
     const p2 = spawn(exe, args, { env, windowsHide: true }); procs.push(p2.pid);
     const exitP = exitOf(p2, 70000);
     let polled = false, ownerBefore = null, st = null, child = null;
@@ -121,20 +121,20 @@ try {
       else await sleep(250);
     }
     const code = await exitP;
-    ok(polled && ownerBefore === false, 'A: the 15.4.0 child said "owner" only after its first poll (I8)');
-    ok(code === 0, 'A: v15.3.1 handed off and exited 0 (got ' + code + ')');
-    ok(sha(exe) === sha(cand), 'A: the stick now holds 15.4.0');
-    ok(st && st.app && st.app.version === '15.4.0' && st.app.updatedFrom === '15.3.1', 'A: the child is 15.4.0, updatedFrom 15.3.1 (the toast)');
+    ok(polled && ownerBefore === false, 'A: the 15.4.1 child said "owner" only after its first poll (I8)');
+    ok(code === 0, 'A: v15.4.0 handed off and exited 0 (got ' + code + ')');
+    ok(sha(exe) === sha(cand), 'A: the stick now holds 15.4.1');
+    ok(st && st.app && st.app.version === '15.4.1' && st.app.updatedFrom === '15.4.0', 'A: the child is 15.4.1, updatedFrom 15.4.0 (the toast)');
     ok(st && 'nextStep' in st && st.app.update && 'phase' in st.app.update, 'A: the child serves the v15.1 state');
     if (child) procs.push(child.pid);
-    // let it check once more: 15.4.0 is the latest → no second update
+    // let it check once more: 15.4.1 is the latest → no second update
     await waitFor(async () => { const s2 = child && await api(child.port, child.token, '/api/heartbeat', 'POST', { visible: true }); return false; }, 3000, 1000);
     const st2 = child && await api(child.port, child.token, '/api/state');
     ok(st2 && st2.app.update.phase === 'idle' && !fs.existsSync(exe + '.update'), 'A: no second update (phase ' + (st2 && st2.app.update.phase) + ')');
     for (const pid of loggersIn(path.dirname(exe))) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' }); } catch {} }
   }
 
-  // ================= B. Restart now: 15.4.0 at Ready with 15.4.1 staged =================
+  // ================= B. Restart now: 15.4.1 at Ready with 15.4.2 staged =================
   {
     serving = rel1;
     const ns = newNs(); namespaces.push(ns);
@@ -142,7 +142,7 @@ try {
     const exe = stick('B', cand);
     const p1 = spawn(exe, args, { env, windowsHide: true }); procs.push(p1.pid);
     const h1 = await waitFor(() => { const h = readHelper(ns); return h && h.pid === p1.pid ? h : null; }, 15000);
-    ok(h1, 'B: 15.4.0 up');
+    ok(h1, 'B: 15.4.1 up');
     // play the page: heartbeat + poll every second until the update is ready
     const phases = new Set(); let ready = null;
     for (let i = 0; i < 80 && h1 && !ready; i++) {
@@ -151,13 +151,13 @@ try {
       if (st && st.app && st.app.update) { phases.add(st.app.update.phase); if (st.app.update.phase === 'ready') ready = st; }
       if (!ready) await sleep(500);
     }
-    ok(ready && ready.app.update.version === '15.4.1', 'B: phases seen by the page: ' + [...phases].join(' → '));
+    ok(ready && ready.app.update.version === '15.4.2', 'B: phases seen by the page: ' + [...phases].join(' → '));
     ok(ready && ready.nextStep !== 'wait-update', 'B: ready never holds the countdown');
     const r = h1 && await api(h1.port, h1.token, '/api/update-restart', 'POST');
     ok(r && r.ok === true, 'B: Restart now accepted at Ready (' + JSON.stringify(r) + ')');
     const c1 = await exitOf(p1, 15000);
     ok(c1 === 0, 'B: the old logger exited 0 (got ' + c1 + ')');
-    // --after-exit → TrySwap → HandOff → the 15.4.1 child; play its page
+    // --after-exit → TrySwap → HandOff → the 15.4.2 child; play its page
     let child = null, ownerBefore = null, st = null;
     for (let i = 0; i < 280 && !child; i++) {
       const h = readHelper(ns);
@@ -167,12 +167,12 @@ try {
     ok(child, 'B: a new logger came up after Restart now');
     if (child) procs.push(child.pid);
     ok(ownerBefore === false, 'B: the child said "owner" only after its first poll');
-    ok(st && st.app && st.app.version === '15.4.1' && st.app.updatedFrom === '15.4.0', 'B: the new logger is 15.4.1, updatedFrom 15.4.0');
-    ok(sha(exe) === sha(dummy), 'B: the stick now holds 15.4.1');
+    ok(st && st.app && st.app.version === '15.4.2' && st.app.updatedFrom === '15.4.1', 'B: the new logger is 15.4.2, updatedFrom 15.4.1');
+    ok(sha(exe) === sha(dummy), 'B: the stick now holds 15.4.2');
     const settled = await waitFor(() => { const l = loggersIn(path.dirname(exe)); return l.length === 1 && l[0] === child.pid ? l : null; }, 20000);
     ok(settled, 'B: the --after-exit process handed off and exited; only the new logger runs');
     const log = fs.existsSync(path.join(dataOf(ns), 'update.log')) ? fs.readFileSync(path.join(dataOf(ns), 'update.log'), 'utf8') : '';
-    ok(/restart now: quitting/.test(log) && /swapped to 15\.4\.1/.test(log), 'B: update.log records Restart now + the v15 swap');
+    ok(/restart now: quitting/.test(log) && /swapped to 15\.4\.2/.test(log), 'B: update.log records Restart now + the v15 swap');
     ok(/phase: downloading/.test(log) && /phase: verifying/.test(log) && /phase: ready/.test(log), 'B: update.log has one line per phase');
     for (const pid of loggersIn(path.dirname(exe))) { try { execFileSync('taskkill', ['/PID', String(pid), '/F'], { stdio: 'ignore' }); } catch {} }
   }

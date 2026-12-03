@@ -38,6 +38,9 @@ header{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 
 header h1{font-size:15px;font-weight:700;margin:0;white-space:nowrap}
 .unit{color:var(--brand-fg);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-left:10px;border-left:1px solid rgba(253,253,252,.3)}
 .spacer{flex:1}
+.hbtn{height:28px;padding:0 12px;border-radius:4px;border:1px solid rgba(253,253,252,.6);background:transparent;color:var(--brand-fg);font:inherit;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;flex:none}
+.hbtn:hover{background:rgba(253,253,252,.12)}.hbtn:disabled{opacity:.6;cursor:default}
+.hmsg{font-size:12px;font-weight:600;background:var(--bad);color:#fff;padding:3px 8px;border-radius:4px;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ver{font-size:12px;opacity:.8;white-space:nowrap}
 .ver.note{text-decoration:underline dotted;cursor:help}
 .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--hi);color:#053299;border:0}
@@ -259,6 +262,8 @@ tr.new td{animation:hl 1.4s ease-out}
     <div class="co"><h1>Battery Logger</h1><small>Laptap Enterprises, Inc.</small></div>
     <span class="unit" id="unit"></span>
     <span class="spacer"></span>
+    <span class="hmsg" id="diagMsg" role="alert" hidden></span>
+    <button class="hbtn" id="diagBtn">Execute Laptap Diagnostics</button>
     <span class="chip off" id="helper" hidden></span>
     <span class="chip" id="updChip" hidden></span>
     <span class="ver" id="ver"></span>
@@ -497,13 +502,23 @@ function schedule() {
   pollTimer = setTimeout(poll, ms);
   if (ms > every) hbTimer = setTimeout(function hb() { heartbeat().then(function () { if (!done && !lost) hbTimer = setTimeout(hb, every); }); }, every);
 }
+// One /api/state request at a time. A poll asked for while one is in flight (a button's command answering while the
+// timer's poll is still out) runs right after it, so it sees what the command changed and never re-reads the same
+// rows alongside it.
+var pollP = null, pollMore = false;
 function poll() {
   clearTimeout(pollTimer);
   if (done) return Promise.resolve();
-  return heartbeat()
+  if (pollP) { pollMore = true; return pollP; }
+  pollP = heartbeat()
     .then(function () { return api('/api/state?since=' + st.rev); })
     .then(function (s) { fails = 0; apply(s); }, function () { if (++fails >= 3 && !quitting) loggerLost(); })
-    .then(schedule);
+    .then(function () {
+      pollP = null;
+      if (pollMore && !done) { pollMore = false; return poll(); }
+      pollMore = false; schedule();
+    });
+  return pollP;
 }
 document.addEventListener('visibilitychange', function () {
   document.body.classList.toggle('hid', document.hidden);   // the pre-test animations pause while hidden
@@ -555,6 +570,7 @@ function rowLabel(e) {
     case 'display_off': return 'Display off';
     case 'display_on': return 'Display on';
     case 'alarm': return e.note || 'Alarm at ' + pct(e.pct);
+    case 'diagnostics': return 'Laptap Diagnostics opened';
     case 'lid_closed': return 'Lid closed';
     case 'lid_opened': return 'Lid opened';
     case 'presave': return 'Near Windows\' critical level: report kept saved on the Desktop';
@@ -586,6 +602,7 @@ function rowHtml(r, live) {
 function resetLog() {
   var el = $('rows'); el.__h = null; el.textContent = '';
   st.samples = []; st.events = []; st.domRows = 0; st.totalRows = 0; st.olderRow = null;
+  st.seenS = {}; st.seenE = {};
   setText('rowCount', '0 rows'); setProp('jumpBtn', 'hidden', true);
 }
 
@@ -594,9 +611,19 @@ function apply(s) {
   if (!quitting && s.app && s.app.quitting && s.app.quitting.step) { setProp('quitOv', 'hidden', true); showQuitting(s.app.quitting.step); quitPoll(); }
   var sess = s.session, sid = sess ? sess.id : null;
   var first = st.snap == null;
-  if (!first && s.rev < st.rev) { st.rev = 0; resetLog(); }
+  // A new exe run (new boot id; older exes: the rev went back) starts the log over. A late answer from this run, older
+  // than one already shown, is ignored.
+  var restarted = !first && (s.boot !== st.boot || (s.boot == null && s.rev < st.rev));
+  st.boot = s.boot;
+  // This answer only holds rows newer than the old run's position: read the whole log again, right away.
+  if (restarted) { st.rev = 0; st.sessionId = undefined; resetLog(); pollMore = true; return; }
+  if (!first && s.rev < st.rev) return;
   if (sid !== st.sessionId) { st.sessionId = sid; resetLog(); }
-  var newS = s.samples || [], newE = s.events || [];
+  // Each row once: events by their id (rev for older exes), readings by rev. An answer that overlaps one already
+  // applied adds nothing twice.
+  if (!st.seenS) { st.seenS = {}; st.seenE = {}; }
+  var newS = (s.samples || []).filter(function (x) { if (st.seenS[x.rev]) return false; st.seenS[x.rev] = true; return true; });
+  var newE = (s.events || []).filter(function (e) { var k = e.id != null ? 'i' + e.id : 'r' + e.rev; if (st.seenE[k]) return false; st.seenE[k] = true; return true; });
   var rebuild = st.domRows === 0 && (newS.length + newE.length) > 0 && (first || st.rev === 0);
   newS.forEach(function (x) { st.samples.push(x); });
   newE.forEach(function (e) { st.events.push(e); });
@@ -1188,6 +1215,14 @@ function quitPoll() {   // a fast poll shows each step until the exe is gone (th
 }
 $('vid').addEventListener('error', function () { if ($('vid').__src && !vid.err) { vid.err = true; if (st.snap) render(st.snap); } });
 $('cancelBtn').onclick = function () { command('/api/cancel', null, 'preMsg'); };
+// Laptap Diagnostics: the exe starts its own fixed command in a new PowerShell window; a failure shows beside the button.
+$('diagBtn').onclick = function () {
+  setProp('diagMsg', 'hidden', true);
+  api('/api/diagnostics', 'POST').then(function (r) {
+    if (r && r.ok === false) { setText('diagMsg', r.error || 'Couldn\'t open Laptap Diagnostics.'); setProp('diagMsg', 'title', r.error || ''); setProp('diagMsg', 'hidden', false); }
+    return poll();
+  }, function () { setText('diagMsg', 'Couldn\'t reach the logger.'); setProp('diagMsg', 'hidden', false); });
+};
 $('newBtn').onclick = function () { command('/api/new', null, 'doneMsg'); };
 $('openBtn').onclick = function () { command('/api/open-report', null, 'doneMsg'); };
 $('csvBtn').onclick = function () {

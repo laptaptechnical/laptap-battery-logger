@@ -19,6 +19,7 @@ public class PauseInfo { public long FromMs; public long? ToMs; }
 public class EventRow
 {
     public long Ms, Rev;
+    public int Seq;   // the event's id within its test: 1, 2, 3… in the order logged; kept in session.json, never reused
     public string Type, Label, Kind = "ev";   // kind: ev | gap | alarm (table style in the report)
     public double? Pct, Mwh, RateMw;
     public double ElapsedS;
@@ -30,6 +31,7 @@ public class SessionData
 {
     public string Id, Status = "running", Version = AppVersion.Version;
     public int AlarmPct = 15;
+    public int EventSeq;   // the last event id given out (EventRow.Seq)
     public long StartedMs;
     public long? UnplugMs, EndMs, LastSampleMs, AlarmMs;
     public double? StartPct, StartMwh, EndPct, EndMwh, LastPct, LastMwh;
@@ -214,6 +216,8 @@ public class Engine
     public bool SuppressReportOpen;          // quitting: the report is saved, not opened
     public Action OpenWindow = delegate { };
     public Action<string> OpenFile = delegate { };
+    // Opens Laptap Diagnostics (Program.cs starts the fixed PowerShell command). null = started, else the error.
+    public Func<string> LaunchDiagnostics = delegate { return "Laptap Diagnostics can't be opened here."; };
     public string IndexHtml = "";
     public Hardware Hw = new Hardware();
 
@@ -251,6 +255,7 @@ public class Engine
     public bool CountdownDue() { return CountdownEndsMs.HasValue && Hw.Now() >= CountdownEndsMs.Value; }
 
     long rev;
+    public readonly string Boot = Guid.NewGuid().ToString("N").Substring(0, 12);
     bool? lastAc;
     bool lastSaver;
     string lastPlanGuid, lastDisplay, lastLid;   // power-setting baselines: the first notice is the current state, not a change
@@ -714,6 +719,7 @@ public class Engine
         long now = at.HasValue ? at.Value : (s != null ? s.Ms : Hw.Now());
         EventRow e = new EventRow();
         e.Ms = now; e.Type = type; e.Label = label; e.Kind = kind; e.Rev = ++rev; e.Note = note ?? ""; e.FromMs = fromMs; e.ToMs = toMs;
+        e.Seq = ++S.EventSeq;
         e.ElapsedS = Math.Round(S.OpenSeg != null && now < S.OpenSeg.StartMs ? Rules.CountedTime(S.Segments) : S.CountedNow(now));
         if (s != null) { e.Pct = s.Pct; e.Mwh = s.Mwh; e.RateMw = s.RateMw; }
         S.Events.Add(e);
@@ -738,7 +744,7 @@ public class Engine
     public static Dictionary<string, object> EventDict(EventRow e)
     {
         Dictionary<string, object> d = new Dictionary<string, object>();
-        d["rev"] = e.Rev; d["ms"] = e.Ms; d["elapsedS"] = e.ElapsedS; d["type"] = e.Type;
+        d["id"] = e.Seq; d["rev"] = e.Rev; d["ms"] = e.Ms; d["elapsedS"] = e.ElapsedS; d["type"] = e.Type;
         d["pct"] = e.Pct; d["mwh"] = e.Mwh; d["rateMw"] = e.RateMw; d["note"] = e.Note ?? ""; d["fromMs"] = e.FromMs; d["toMs"] = e.ToMs;
         return d;
     }
@@ -1022,6 +1028,14 @@ public class Engine
                     OnSuspend(ms);
                     break;
                 }
+            case "diagnostics":    // header button: Laptap Diagnostics in its own window; any state, the test keeps running
+                {
+                    string err;
+                    try { err = LaunchDiagnostics(); } catch (Exception ex) { err = ex.Message; }
+                    if (err != null) { r["ok"] = false; r["error"] = err; break; }
+                    if (Active) AddEvent("diagnostics", "Laptap Diagnostics opened", "ev", null);
+                    break;
+                }
             case "session-ending": // internal, from the shutdown / sign-out messages: {phase: query | end}
                 {
                     object v;
@@ -1294,7 +1308,11 @@ public class Engine
                 sampleDicts.Clear();
                 foreach (Sample s in Samples) { s.Rev = ++rev; sampleDicts.Add(SampleDict(s)); }
                 eventDicts.Clear();
-                foreach (EventRow e in S.Events) { e.Rev = ++rev; eventDicts.Add(EventDict(e)); }
+                foreach (EventRow e in S.Events)
+                {
+                    if (e.Seq <= 0) e.Seq = ++S.EventSeq;   // a session from before event ids: numbered in order
+                    e.Rev = ++rev; eventDicts.Add(EventDict(e));
+                }
                 if (Samples.Count > 0)
                 {
                     Sample last = Samples[Samples.Count - 1];
@@ -1379,6 +1397,7 @@ public class Engine
     {
         Dictionary<string, object> d = new Dictionary<string, object>();
         d["rev"] = rev; d["version"] = AppVersion.Version;
+        d["boot"] = Boot;   // one value per run of the exe: a new value tells the page to rebuild its log
         Dictionary<string, object> ck = new Dictionary<string, object>();
         ck["battery"] = cBattery; ck["pct96"] = cPct96; ck["unplugged"] = cUnplugged; ck["chargeLimitHint"] = cCapHint;
         ck["startAnyway"] = StartAnywayOffered(curPct, curAc, cBattery);   // v16 §2 (D2)

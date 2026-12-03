@@ -146,7 +146,16 @@ export async function openLogger(opts = {}) {
   page.on('pageerror', e => consoleErrors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 
-  if (!opts.realClock) await page.clock.install({ time: new Date(opts.time || '2026-11-26T09:00:00+08:00') });
+  if (!opts.realClock) {
+    // A fake clock that only moves when a test moves it (run / sleep / step). Installed alone, Playwright's clock also
+    // flows with real time, so a slow machine let whole seconds pass between two checks (the 3.. 2.. 1.. test).
+    const t0 = +new Date(opts.time || '2026-11-26T09:00:00+08:00');
+    await page.clock.install({ time: t0 });
+    for (let i = 0; ; i++) {   // pause a moment ahead of the (still flowing) fake time; retry if it got there first
+      try { await page.clock.pauseAt(Math.max(t0, await page.evaluate(() => Date.now())) + 50); break; }
+      catch (e) { if (i >= 5 || !/past/.test(String(e))) throw e; }
+    }
+  }
   const cfg = { battery: opts.battery || 'ok', initial: { level: opts.level ?? 0.8, charging: !!opts.charging } };
   await page.addInitScript(pageInit, cfg);
   if (opts.storage) await page.addInitScript((s) => { if (!sessionStorage.__seeded) { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); sessionStorage.__seeded = 1; } }, opts.storage);

@@ -174,6 +174,7 @@ static class Program
             string url = "http://localhost:" + server.Port.ToString(CultureInfo.InvariantCulture) + "/#t=" + server.Token;
             en.OpenWindow = delegate { if (en.WindowOwned) WebHost.BringUp(); else OpenEdgeWindow(url); };
             en.OpenFile = delegate(string f) { ProcessStartInfo p = new ProcessStartInfo(f); p.UseShellExecute = true; Process.Start(p); };
+            en.LaunchDiagnostics = delegate { return StartDiagnostics(); };
             en.Publish();
             if (!qaNoWindow) OpenAppWindow(en, server, url);   // own window first; Edge if WebView2 can't run here (M11)
 
@@ -289,6 +290,24 @@ static class Program
             if (!started) OpenEdgeWindow(url);
         }
         catch (Exception ex) { LogError("could not open the window", ex); try { OpenEdgeWindow(url); } catch { } }
+    }
+
+    // Laptap Diagnostics (the owner's in-house script), the same as typing `irm test.laptap.com.ph|iex`: a new, visible,
+    // non-elevated PowerShell window. The command is fixed here; nothing from the page reaches it. https serves the
+    // same script as http (checked 2026-12-03).
+    public const string DiagnosticsArgs = "-NoProfile -ExecutionPolicy Bypass -Command \"irm https://test.laptap.com.ph | iex\"";
+    public static string StartDiagnostics()
+    {
+        try
+        {
+            string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+            ProcessStartInfo p = new ProcessStartInfo(File.Exists(ps) ? ps : "powershell.exe", DiagnosticsArgs);
+            p.UseShellExecute = true;                     // its own console window
+            p.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            StartProcess("diagnostics", p);   // tests swap StartProcess out
+            return null;
+        }
+        catch (Exception ex) { return "Couldn't open Laptap Diagnostics: " + ex.Message; }
     }
 
     // Quit: the page shows each step. A running test ends as "Stopped early" and its report + CSV are saved (not opened).
