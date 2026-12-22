@@ -119,3 +119,7 @@ large video unless it is needed separately.
 
 The Mac video is made from the same source with `-Platform mac` (H.264 + AAC in `assets\video\loop-mac.mp4`).
 The Windows exe never embeds it.
+
+The current clip is Windows 7's "Wildlife" sample video (30 s). A short clip needs a higher bitrate than the script's
+defaults, which are meant for a 10-minute video: both files were made with `-Kbps 1200`. The source's two black opening
+frames were cut first, so the loop doesn't flash black.
