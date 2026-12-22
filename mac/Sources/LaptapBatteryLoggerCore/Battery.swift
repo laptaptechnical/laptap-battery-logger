@@ -121,6 +121,33 @@ public enum Battery {
         if let v = numOrNil(p["CurrentCapacity"]), v > 100 { return v }
         return nil
     }
+    // Capacities (design, full, remaining) turn mAh into mWh with ONE fixed voltage per battery, never the live one.
+    // The live voltage sags under load and jumps when the charger is pulled, so mAh × live V made remaining mWh fall
+    // faster than energy was really used (MacBookAir8,2: 17.9 W "average" with a 15.2 W max) and restated full/remaining
+    // with no time to drain (50,973 → 49,902 mWh in 3 s at the same 3,909 mAh). The fixed voltage is the pack's nominal
+    // voltage, cells × 3.8 V (Apple rates its batteries this way: 4,380 mAh × 11.4 V = 49.9 Wh), counted from the first
+    // reading at 90%+ charge, where each cell sits at about 4.2 V. Below 90% the first voltage seen is kept instead.
+    public static func nominalMv(_ mv: Double?, charge: Double?) -> Double? {
+        guard let v = mv, v > 0 else { return nil }
+        if let c = charge, c >= 0.9 {
+            let cells = (v / 4200).rounded()
+            if cells >= 1 { return cells * 3800 }
+        }
+        return v
+    }
+    private static let capLock = NSLock()
+    private static var capMv: [String: Double] = [:]
+    public static func capacityMv(_ p: [String: Any], id: String) -> Double? {
+        capLock.lock(); defer { capLock.unlock() }
+        if let v = capMv[id] { return v }
+        var charge: Double? = nil
+        if let r = remainingMah(p), let f = fullMah(p), f > 0 { charge = r / f }
+        guard let v = nominalMv(numOrNil(p["Voltage"]), charge: charge) else { return nil }
+        capMv[id] = v
+        return v
+    }
+    public static func resetCapacityMv() { capLock.lock(); capMv = [:]; capLock.unlock() }
+
     public static func mwh(_ mah: Double?, _ mv: Double?) -> Double? {
         guard let a = mah, let v = mv, v > 0 else { return nil }
         return (a * v / 1000).rounded()
@@ -157,14 +184,14 @@ public enum Battery {
         return nil
     }
 
-    // One AppleSmartBattery entry → the static row (design / full in mWh at the current voltage, so health = full ÷ design).
+    // One AppleSmartBattery entry → the static row (design / full in mWh at the fixed voltage, so health = full ÷ design).
     public static func infoRow(_ p: [String: Any], id: String) -> BatteryInfo {
         var b = BatteryInfo()
         b.id = id
         b.manufacturer = str(p["Manufacturer"]) ?? str(p["DeviceName"])
         b.chemistry = nil
         b.serial = batterySerial(p)   // the battery's own serial (shown in its row), never the unit identity
-        let mv = numOrNil(p["Voltage"])
+        let mv = capacityMv(p, id: id)
         if let d = numOrNil(p["DesignCapacity"]), d > 100 { b.designMwh = mwh(d, mv) }
         b.fullMwh = mwh(fullMah(p), mv)
         if let c = numOrNil(p["CycleCount"]), c > 0 { b.cycles = c }
@@ -183,7 +210,7 @@ public enum Battery {
         let charging = bool(p["IsCharging"]) ?? false
         b.state = charging ? "charging" : (!ext && (ma ?? 0) < 0 ? "discharging" : "idle")
         b.mv = mv
-        b.mwh = mwh(remainingMah(p), mv)
+        b.mwh = mwh(remainingMah(p), capacityMv(p, id: id))
         b.rateMw = b.state == "idle" ? nil : rateMw(ma, mv)
         b.tempC = tempC(numOrNil(p["Temperature"]))
         return b
@@ -272,7 +299,7 @@ public enum Battery {
 
     public static func readFullByInstance() -> [String: Double?] {
         var d: [String: Double?] = [:]
-        for (i, p) in smartBatteries().enumerated() { d[batteryId(i)] = mwh(fullMah(p), numOrNil(p["Voltage"])) }
+        for (i, p) in smartBatteries().enumerated() { d[batteryId(i)] = mwh(fullMah(p), capacityMv(p, id: batteryId(i))) }
         return d
     }
 

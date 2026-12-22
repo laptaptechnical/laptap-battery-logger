@@ -54,6 +54,7 @@ static class HelperTests
             WindowTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
             PowerDetailTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); }, fx);
             CriticalTests.Run(delegate(bool c, string w) { Ok(c, w); }, delegate(object a, object b, string w) { Eq(a, b, w); }, delegate(string n) { Section(n); });
+            AvgInsideMinMax();
             CsvRoundTrip();
             Parsers();
             PeFlags(exe);
@@ -334,6 +335,22 @@ static class HelperTests
             Engine.BaseDir = oldBase; Report.QaOutDir = null;
             try { Directory.Delete(tmp, true); } catch { }
         }
+    }
+
+    // MacBookAir8,2 (2026-12-22): energy counted from the Unplugged reading (50,973 mWh), restated 3 s later with no
+    // drain, gave 17.9 W against 8.9 / 15.2 W min / max. The average must always sit between them.
+    static void AvgInsideMinMax()
+    {
+        Section("average draw inside min / max");
+        Seg g = new Seg(); g.StartMs = 0; g.EndMs = 1514000; g.StartPct = 99; g.EndPct = 89; g.StartMwh = 50973; g.EndMwh = 43446;
+        List<Seg> segs = new List<Seg>(); segs.Add(g);
+        double? raw = Rules.AvgW(segs);
+        Ok(raw.HasValue && raw.Value > 15.198, "the Mac's numbers give an average above the max (" + raw + " W)");
+        Eq(15.198, Rules.WithinMinMax(raw, 8.894, 15.198), "clamped to the highest draw seen");
+        Eq(8.894, Rules.WithinMinMax(5.0, 8.894, 15.198), "never below the lowest draw seen");
+        Eq(11.0, Rules.WithinMinMax(11.0, 8.894, 15.198), "inside: unchanged");
+        Eq(17.9, Rules.WithinMinMax(17.9, null, null), "no min / max yet: unchanged");
+        Ok(!Rules.WithinMinMax(null, 8.894, 15.198).HasValue, "no average: none");
     }
 
     static void CsvRoundTrip()

@@ -356,7 +356,7 @@ public final class Engine {
             var x = Seg(); x.startMs = o.startMs; x.startPct = o.startPct; x.startMwh = o.startMwh
             x.endMs = l.ms; x.endPct = l.pct; x.endMwh = l.mwh; segs.append(x)
         }
-        d["avgW"] = o(Rules.avgW(segs).map { ($0 * 100).rounded() / 100 })
+        d["avgW"] = o(Rules.withinMinMax(Rules.avgW(segs), st.minW, st.maxW).map { ($0 * 100).rounded() / 100 })
         d["healthPct"] = o(Rules.health(si.totalFull(), si.totalDesign()).0)
         return d
     }

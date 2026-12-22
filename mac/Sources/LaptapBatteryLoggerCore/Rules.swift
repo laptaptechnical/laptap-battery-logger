@@ -67,6 +67,14 @@ public enum Rules {
         guard let e = countedEnergy(segs), h > 0 else { return nil }
         return e / 1000 / h
     }
+    // The average always sits between the lowest and highest draw seen (see Rules.cs WithinMinMax).
+    public static func withinMinMax(_ avg: Double?, _ lo: Double?, _ hi: Double?) -> Double? {
+        guard var a = avg else { return nil }
+        if let l = lo, let h = hi, l > h { return a }
+        if let h = hi, a > h { a = h }
+        if let l = lo, a < l { a = l }
+        return a
+    }
     public static func estFullEnergy(_ fullMwh: Double?, _ w: Double?) -> Double? {
         guard let f = fullMwh, let w = w, w > 0 else { return nil }
         return jsRound(f / 1000 / w * 3600)

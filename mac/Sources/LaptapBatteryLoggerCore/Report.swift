@@ -33,7 +33,7 @@ public enum Report {
         var d: [String: Any] = [:]
         let segs = segsNow(S)
         let run = Rules.countedTime(segs)
-        let avg = Rules.avgW(segs)
+        let avg = Rules.withinMinMax(Rules.avgW(segs), S.minW, S.maxW)
         let si = S.startInfo ?? en.info
         let full = si.totalFull(), design = si.totalDesign()
         let h = Rules.health(full, design)
@@ -128,7 +128,7 @@ public enum Report {
         d["estFull"] = r["estFullText"]; d["estFullEnergy"] = hm(r["estFullEnergyS"] as? Double)
         d["logoHtml"] = logoImgHtml(); d["manualNote"] = r["manualNote"]; d["video"] = r["videoText"]
         let segs = segsNow(S)
-        d["avgW"] = w(segs.isEmpty ? nil : Rules.avgW(segs)); d["minW"] = w(S.minW); d["maxW"] = w(S.maxW)
+        d["avgW"] = w(segs.isEmpty ? nil : Rules.withinMinMax(Rules.avgW(segs), S.minW, S.maxW)); d["minW"] = w(S.minW); d["maxW"] = w(S.maxW)
         let h = Rules.health(si.totalFull(), si.totalDesign())
         d["healthPct"] = h.1.map { String(format: "%.1f", $0) + "%" } ?? "n/a"
         let ends: [Double?] = S.endFull.map { Array($0.values) } ?? []

@@ -552,7 +552,7 @@ public class Engine
             Seg o = new Seg(); o.StartMs = S.OpenSeg.StartMs; o.StartPct = S.OpenSeg.StartPct; o.StartMwh = S.OpenSeg.StartMwh;
             o.EndMs = Latest.Ms; o.EndPct = Latest.Pct; o.EndMwh = Latest.Mwh; segs.Add(o);
         }
-        double? w = Rules.AvgW(segs);
+        double? w = Rules.WithinMinMax(Rules.AvgW(segs), S.MinW, S.MaxW);
         d["avgW"] = w.HasValue ? (object)Math.Round(w.Value, 2) : null;
         d["healthPct"] = si == null ? null : Rules.Health(si.TotalFull(), si.TotalDesign())[0];   // raw, like result.healthPct
         return d;

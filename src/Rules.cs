@@ -98,6 +98,17 @@ public static class Rules
         if (!e.HasValue || h <= 0) return null;
         return e.Value / 1000 / h;
     }
+    // The average always sits between the lowest and highest draw seen. Outside them it can only come from a capacity
+    // re-report (the battery restating its mWh with no time to drain), never from real use.
+    public static double? WithinMinMax(double? avg, double? min, double? max)
+    {
+        if (!avg.HasValue) return null;
+        double a = avg.Value;
+        if (min.HasValue && max.HasValue && min.Value > max.Value) return a;
+        if (max.HasValue && a > max.Value) a = max.Value;
+        if (min.HasValue && a < min.Value) a = min.Value;
+        return a;
+    }
     public static double? EstFullEnergy(double? fullMwh, double? w)
     {
         if (!fullMwh.HasValue || !w.HasValue || w.Value <= 0) return null;

@@ -105,6 +105,32 @@ final class BatteryMappingTests: XCTestCase {
         "AppleRawCurrentCapacity": 3567, "NominalChargeCapacity": 4150, "Voltage": 12650, "InstantAmperage": -650,
         "CycleCount": 0, "Temperature": 2988, "ExternalConnected": false, "IsCharging": false]
 
+    override func setUp() { Battery.resetCapacityMv() }
+
+    // MacBookAir8,2 test, 2026-12-22: 3,909 mAh read at 13,040 mV (unplugged) then 12,766 mV (3 s later), full 4,174 mAh,
+    // 3,529 mAh after 1,514 s, draw 8.9–15.2 W. mAh × live V gave 17.9 W; the fixed 3 × 3.8 V gives a real figure.
+    func testFixedVoltageNoReReportAndAverageInsideMinMax() {
+        let at = { (mah: Int, mv: Int) -> [String: Any] in
+            ["DesignCapacity": 4380, "MaxCapacity": 4174, "CurrentCapacity": mah, "Voltage": mv, "Amperage": -900,
+             "ExternalConnected": false, "IsCharging": false] }
+        XCTAssertEqual(Battery.nominalMv(13040, charge: 0.94), 11400, "3 cells × 3.8 V")
+        XCTAssertEqual(Battery.nominalMv(16900, charge: 0.97), 15200, "4 cells")
+        XCTAssertEqual(Battery.nominalMv(12100, charge: 0.5), 12100, "below 90%: the first voltage, kept")
+        let unplugged = Battery.liveRow(at(3909, 13040), id: "AppleSmartBattery")
+        let started = Battery.liveRow(at(3909, 12766), id: "AppleSmartBattery")
+        XCTAssertEqual(unplugged.mwh, 44563); XCTAssertEqual(started.mwh, unplugged.mwh, "no re-report with no drain")
+        let info = Battery.infoRow(at(3909, 12766), id: "AppleSmartBattery")
+        XCTAssertEqual(info.fullMwh, 47584); XCTAssertEqual(info.designMwh, 49932, "Apple's rated 49.9 Wh")
+        let end = Battery.liveRow(at(3529, 12311), id: "AppleSmartBattery")
+        var g = Seg(); g.startMs = 0; g.endMs = 1_514_000; g.startPct = 99; g.endPct = 89; g.startMwh = unplugged.mwh; g.endMwh = end.mwh
+        let w = Rules.avgW([g])!
+        XCTAssertTrue(w > 8.894 && w < 15.198, "average \(w) W inside min / max")
+        var old = g; old.startMwh = 50973; old.endMwh = 43446   // the 15.5.2 numbers
+        XCTAssertEqual(Rules.withinMinMax(Rules.avgW([old]), 8.894, 15.198), 15.198, "guard: never above the max")
+        XCTAssertEqual(Rules.withinMinMax(5, 8.894, 15.198), 8.894)
+        XCTAssertNil(Rules.withinMinMax(nil, 8.894, 15.198))
+    }
+
     func testIntelMapping() {
         let b = Battery.infoRow(intel, id: "AppleSmartBattery")
         XCTAssertEqual(b.designMwh, 54340); XCTAssertEqual(b.fullMwh, 44840); XCTAssertEqual(b.cycles, 812)

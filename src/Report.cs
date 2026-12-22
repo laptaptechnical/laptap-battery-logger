@@ -31,7 +31,7 @@ public static class Report
         Dictionary<string, object> d = new Dictionary<string, object>();
         List<Seg> segs = SegsNow(S);   // = S.Segments once the test is done
         double run = Rules.CountedTime(segs);
-        double? avg = Rules.AvgW(segs);
+        double? avg = Rules.WithinMinMax(Rules.AvgW(segs), S.MinW, S.MaxW);
         StaticInfo si = S.StartInfo ?? en.Info;
         double? full = si.TotalFull(), design = si.TotalDesign();
         double?[] h = Rules.Health(full, design);
@@ -156,7 +156,7 @@ public static class Report
         d["runtime"] = Hm(r["runtimeS"]);
         d["estFull"] = r["estFullText"]; d["estFullEnergy"] = Hm(r["estFullEnergyS"]);
         d["logoHtml"] = LogoImgHtml(); d["manualNote"] = r["manualNote"]; d["video"] = r["videoText"];
-        List<Seg> segsNow = SegsNow(S); d["avgW"] = W(segsNow.Count > 0 ? Rules.AvgW(segsNow) : null); d["minW"] = W(S.MinW); d["maxW"] = W(S.MaxW);
+        List<Seg> segsNow = SegsNow(S); d["avgW"] = W(segsNow.Count > 0 ? Rules.WithinMinMax(Rules.AvgW(segsNow), S.MinW, S.MaxW) : null); d["minW"] = W(S.MinW); d["maxW"] = W(S.MaxW);
         double?[] h = Rules.Health(si.TotalFull(), si.TotalDesign());
         d["healthPct"] = h[1].HasValue ? h[1].Value.ToString("0.0", Inv) + "%" : "n/a";   // shown value: min(100, raw)
         List<double?> ends = new List<double?>();
